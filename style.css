@@ -78,7 +78,7 @@ button[aria-current="page"]{color:var(--accent)}
 @media(pointer:coarse){.shortcut-hint{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 
-/* MOSIC-Lab common layered coordinate display (v0.5) */
+/* MOSAIC-LAB common layered coordinate display (v0.5) */
 .position-visual.has-board{padding:12px;overflow:visible;min-height:0}
 .common-board{width:100%;max-width:560px;min-width:0;display:grid;gap:10px;margin:auto}
 .board-legend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:12px}
@@ -116,3 +116,13 @@ button[aria-current="page"]{color:var(--accent)}
 .board-piece[data-layer="5"]{z-index:5}
 .board-piece[data-layer="6"]{z-index:6}
 .board-piece[data-layer="7"]{z-index:7}
+
+/* v0.6: authored placement targets; higher than rendered pieces. */
+.board-instructions{text-align:center;line-height:1.45;margin:0;color:var(--accent)}
+.layer-board .board-target{z-index:9;border:2px dashed #a8e2b8;border-radius:50%;width:90%;aspect-ratio:1;align-self:center;justify-self:center;display:grid;place-items:center;min-width:0;min-height:0;padding:0;background:#204738e8;color:#e8ffef;font-size:clamp(13px,2.7vw,22px);font-weight:800;line-height:1;touch-action:manipulation;box-shadow:0 1px 4px #0006}
+.layer-board .board-target:hover,.layer-board .board-target:focus-visible{background:#37664b;border-style:solid;border-color:#c2f0cb}
+.layer-board .board-target.ambiguous{border-style:double;background:#25453ee8}
+.layer-board .board-target.wrong{border-color:var(--danger);color:var(--danger);background:#50363ce8}
+.board-layer-button.has-targets:not([aria-pressed="true"]){border-bottom:3px solid #71c591}
+.board-piece.last-piece{box-shadow:0 0 0 2px #e8ca93,0 1px 4px #0009}
+@media(max-width:480px){.layer-board .board-target{width:97%}}

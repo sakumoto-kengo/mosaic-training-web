@@ -17,7 +17,7 @@ export function buildPuzzleBank(scenarios){
   // analyzeScenario inserts descendants before parents.
   for(const [id,a] of analyzeScenario(s)){
    const n=nodes.get(id);
-   const edges=n.moves.map(m=>JSON.stringify([m.label,m.explanation,signatures.get(m.to)])).sort();
+   const edges=n.moves.map(m=>JSON.stringify([m.label,m.explanation,m.at??null,signatures.get(m.to)])).sort();
    signatures.set(id,internId([n.title,n.description,n.turn,n.position,n.board??null,n.score??null,n.estimate??null,edges]));
    // Longest number of own decisions along an optimal-vs-optimal line.
    depths.set(id,(n.turn==='player'?1:0)+Math.max(0,...a.moves.filter(m=>m.loss===0).map(m=>depths.get(m.to))));

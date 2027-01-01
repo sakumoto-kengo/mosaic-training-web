@@ -1,13 +1,19 @@
-// MOSIC-Lab's original, display-only layered coordinate surface.
+// MOSAIC-LAB's original layered coordinate surface.
 // Board coordinates are authored by the material creator, not inferred as legal moves.
 export const BOARD_SIZE=7;
 const SIDES=['first','second'];
+export function validateCoordinate(p){
+ if(!p||!Number.isInteger(p.layer)||p.layer<1||p.layer>BOARD_SIZE||!Number.isInteger(p.row)||!Number.isInteger(p.col)||p.row<0||p.col<0||p.row>BOARD_SIZE-p.layer||p.col>BOARD_SIZE-p.layer)throw new Error('盤面座標・段が不正です。');
+ return {layer:p.layer,row:p.row,col:p.col};
+}
+export const coordinateKey=p=>p.layer+':'+p.row+':'+p.col;
 export function validateBoard(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!Array.isArray(value.pieces)||value.pieces.length>140)throw new Error('多層盤面には最大140個の pieces 配列が必要です。');
  const seen=new Set();
  const pieces=value.pieces.map(p=>{
-  if(!p||!Number.isInteger(p.layer)||p.layer<1||p.layer>BOARD_SIZE||!Number.isInteger(p.row)||!Number.isInteger(p.col)||p.row<0||p.col<0||p.row>BOARD_SIZE-p.layer||p.col>BOARD_SIZE-p.layer||!SIDES.includes(p.side))throw new Error('盤面座標・段・コマの色が不正です。');
-  const key=p.layer+':'+p.row+':'+p.col;
+  const coord=validateCoordinate(p);
+  if(!SIDES.includes(p.side))throw new Error('コマの色が不正です。');
+  const key=coordinateKey(coord);
   if(seen.has(key))throw new Error('同じ段・座標に複数のコマがあります。');
   seen.add(key);return {layer:p.layer,row:p.row,col:p.col,side:p.side};
  });
@@ -24,28 +30,57 @@ export function visiblePoints(board,layer){
  return {shown,empty};
 }
 const sideName=side=>side==='first'?'先手（黒）':'後手（白）';
-export function renderBoard(board,el,{layer=0,onLayerChange=()=>{}}={}){
+// Projected circles closer than one base cell may overlap. In all-layer
+// view those targets change the view, never silently choose a move.
+export function targetConflicts(targets){
+ const groups=new Set();
+ for(let i=0;i<targets.length;i++)for(let j=i+1;j<targets.length;j++){
+  const a=gridPosition(targets[i].at),b=gridPosition(targets[j].at);
+  if(targets[i].at.layer!==targets[j].at.layer&&Math.abs(a.x-b.x)<2&&Math.abs(a.y-b.y)<2){groups.add(targets[i].id);groups.add(targets[j].id);}
+ }
+ return groups;
+}
+export function renderBoard(board,el,{layer=0,onLayerChange=()=>{},targets=[],onMove=null,wrong='',last=null}={}){
  let selected=Number.isInteger(layer)&&layer>=0&&layer<=BOARD_SIZE?layer:0;
  const grid=el('div',{class:'layer-board',role:'group','aria-label':'多層盤面'});
  const count=el('p',{class:'board-count meta','aria-live':'polite'});
- const buttons=Array.from({length:BOARD_SIZE+1},(_,i)=>el('button',{type:'button',class:'board-layer-button','aria-pressed':String(i===selected),on:{click:()=>{selected=i;onLayerChange(i);draw();}}},i===0?'全段':i+'段'));
- function point(p,cls,attrs={},label=null){
+ const instructions=el('p',{class:'board-instructions meta','aria-live':'polite'});
+ const candidateLayers=new Set(targets.map(t=>t.at.layer));
+ const conflicts=targetConflicts(targets);
+ const selectLayer=i=>{selected=i;onLayerChange(i);draw();};
+
+ const buttons=Array.from({length:BOARD_SIZE+1},(_,i)=>el('button',{type:'button',class:'board-layer-button'+(candidateLayers.has(i)?' has-targets':''),'aria-pressed':String(i===selected),on:{click:()=>selectLayer(i)}},i===0?'全段':i+'段'));
+ function point(p,cls,attrs={},label=null,tag='span'){
   const {x,y}=gridPosition(p);
-  return el('span',{class:cls,'data-x':x,'data-y':y,'data-layer':p.layer,...attrs},label);
+  return el(tag,{class:cls,'data-x':x,'data-y':y,'data-layer':p.layer,...attrs},label);
  }
  function draw(){
   const {shown,empty}=visiblePoints(board,selected);
   buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===selected)));
+  const candidates=targets.filter(t=>selected===0||t.at.layer===selected);
+  const targetKeys=new Set(candidates.map(t=>coordinateKey(t.at)));
+  const lastKey=last?coordinateKey(last):null;
+  const targetButton=t=>{
+   const ambiguous=selected===0&&conflicts.has(t.id);
+   const label=t.at.layer+'段 '+(t.at.row+1)+'行 '+(t.at.col+1)+'列';
+   return point(t.at,'board-target'+(t.id===wrong?' wrong':'')+(ambiguous?' ambiguous':''),{
+    type:'button','data-move':t.id,'aria-label':(ambiguous?'段を表示：':'着手：')+label+' '+t.label+(t.id===wrong?'（不正解）':''),
+    title:ambiguous?'まず対象の段を表示':label+' '+t.label,
+    on:{click:()=>ambiguous?selectLayer(t.at.layer):onMove?.(t.id)}
+   },t.id===wrong?'×':t.at.layer>1?String(t.at.layer):'＋','button');
+  };
   grid.replaceChildren(
-   ...empty.map(p=>point(p,'board-point',{'aria-hidden':'true'})),
-   ...shown.map(p=>point(p,'board-piece '+p.side,{role:'img','aria-label':p.layer+'段 '+(p.row+1)+'行 '+(p.col+1)+'列 '+sideName(p.side)},p.layer>1?String(p.layer):null)));
+   ...empty.filter(p=>!targetKeys.has(coordinateKey(p))).map(p=>point(p,'board-point',{'aria-hidden':'true'})),
+   ...shown.map(p=>point(p,'board-piece '+p.side+(coordinateKey(p)===lastKey?' last-piece':''),{role:'img','aria-label':p.layer+'段 '+(p.row+1)+'行 '+(p.col+1)+'列 '+sideName(p.side)+(coordinateKey(p)===lastKey?'・直前の着手':'')},p.layer>1?String(p.layer):null)),
+   ...candidates.map(targetButton));
+  instructions.textContent=!targets.length?'':!candidates.length?'この段に候補はありません。緑の印がある段を選んでください。':selected===0&&candidates.some(t=>conflicts.has(t.id))?'緑の候補点をタップ。重なる候補は段を切り替えて選択します。':'緑の候補点をタップして着手。候補の正解・不正解は着手前には表示しません。';
   count.textContent=(selected===0?'全段':selected+'段')+' · 黒 '+shown.filter(p=>p.side==='first').length+' / 白 '+shown.filter(p=>p.side==='second').length;
  }
  const legend=el('div',{class:'board-legend'},
   el('span',{},el('i',{class:'board-swatch first','aria-hidden':'true'}),'先手・黒'),
   el('span',{},el('i',{class:'board-swatch second','aria-hidden':'true'}),'後手・白'),
   el('span',{},'数字＝段'));
- const surface=el('section',{class:'common-board','aria-label':'盤面表示'},legend,grid,
+ const surface=el('section',{class:'common-board','aria-label':'盤面表示'},legend,targets.length?instructions:null,grid,
   el('div',{class:'board-layer-controls',role:'group','aria-label':'表示する段'},buttons),count);
  draw();
  return surface;

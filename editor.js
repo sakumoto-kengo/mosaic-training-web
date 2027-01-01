@@ -1,4 +1,4 @@
-import {validateBoard} from './board.js';
+import {validateBoard,validateCoordinate} from './board.js';
 import {validatePack} from './engine.js';
 const leaf=(id,score=0)=>({id,title:'新しい結果',description:'結果の説明を入力してください。',turn:'end',position:[],score,moves:[]});
 const edge=(id,to,label)=>({id,to,label,explanation:''});
@@ -38,7 +38,14 @@ export function applyBoardText(n){
  let raw;try{raw=JSON.parse(n.boardText);}catch{throw new Error('多層盤面のJSONが不正です: '+n.title);}
  n.board=validateBoard(raw);delete n.boardText;
 }
+export function applyMoveText(m){
+ if(typeof m.atText!=='string')return;
+ if(!m.atText.trim()){delete m.at;delete m.atText;return;}
+ const parts=m.atText.trim().split(/\s*,\s*/);
+ if(parts.length!==3||parts.some(x=>!/^\d+$/.test(x)))throw new Error('着手座標は 段,行,列 の3つの整数で指定してください。');
+ const [layer,row,col]=parts.map(Number);m.at=validateCoordinate({layer,row,col});delete m.atText;
+}
 export function checkedDraft(s){
- const copy=structuredClone(s);for(const n of copy.nodes)applyBoardText(n);
+ const copy=structuredClone(s);for(const n of copy.nodes){applyBoardText(n);for(const m of n.moves??[])applyMoveText(m);}
  return validatePack({version:1,scenarios:[copy]});
 }

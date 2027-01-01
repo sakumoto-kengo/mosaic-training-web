@@ -1,5 +1,5 @@
 // Generic, finite decision-tree study. It does not implement any existing game's rules.
-import {validateBoard} from './board.js';
+import {validateBoard,validateCoordinate,coordinateKey} from './board.js';
 export const LEVELS = [
   {depth:1, ms:0, random:true}, {depth:1,ms:100},
   {depth:2,ms:300}, {depth:5,ms:1000}, {depth:64,ms:3000}
@@ -29,11 +29,18 @@ export function validatePack(pack) {
         return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),...board,score:n.score,moves:[]};
       }
       if(!finite(n.estimate) || !Array.isArray(n.moves)||n.moves.length<1||n.moves.length>80) fail('非終端には estimate と1〜80件の選択肢が必要です。');
-      const ms=new Set();
+      const ms=new Set(),coordinates=new Set();
       const moves=n.moves.map(m=>{
         if(!m ||!validId(m.id) || ms.has(m.id) || !str(m.label,120) ||!validId(m.to) || (m.explanation!=null && (typeof m.explanation!=='string'||m.explanation.length>600))) fail('選択肢が不正です。');
         ms.add(m.id);
-        return {id:m.id,label:m.label,to:m.to,explanation:m.explanation??''};
+        const at=m.at===undefined?undefined:validateCoordinate(m.at);
+        if(at){
+          const key=coordinateKey(at);
+          if(!board.board)fail('着手座標には出発局面の盤面が必要です。');
+          if(coordinates.has(key)||board.board.pieces.some(p=>coordinateKey(p)===key))fail('着手座標が重複しているか、既にコマがあります。');
+          coordinates.add(key);
+        }
+        return {id:m.id,label:m.label,to:m.to,explanation:m.explanation??'',...(at?{at}:{})};
       });
       return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),...board,estimate:n.estimate,moves};
     });
@@ -43,6 +50,11 @@ export function validatePack(pack) {
       const t=by.get(m.to);
       if(!t) fail('遷移先が見つかりません: '+m.to);
       if(t.turn===n.turn) fail('手番を交代する必要があります。');
+      if(m.at){
+        const dest=new Map(t.board?.pieces.map(p=>[coordinateKey(p),p.side])??[]);
+        if(!dest.has(coordinateKey(m.at)))fail('遷移先の盤面に着手したコマがありません: '+m.id);
+        if(n.board.pieces.some(p=>dest.get(coordinateKey(p))!==p.side))fail('着手先の盤面で既存コマが変化しています: '+m.id);
+      }
     }
     // DAG validation with iterative topological traversal (bounded depth and size).
     const incoming=new Map(nodes.map(n=>[n.id,0]));

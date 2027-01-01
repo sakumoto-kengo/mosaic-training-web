@@ -29,13 +29,26 @@ end('ea','最良の結果',5,'左と右は同率です。'),end('eb','利益が�
 const samples=[
  [[1,2,1,'first'],[1,2,2,'second'],[1,3,1,'second'],[1,3,2,'first'],[1,2,3,'first'],[1,3,3,'second'],[1,4,2,'second'],[1,4,3,'first'],[2,2,1,'first'],[2,2,2,'second'],[2,3,2,'first']],
  [[1,1,2,'second'],[1,1,3,'first'],[1,2,2,'first'],[1,2,3,'second'],[1,2,4,'first'],[1,3,2,'second'],[1,3,3,'first'],[1,3,4,'second'],[2,1,2,'second'],[2,2,2,'first'],[2,2,3,'second']],
- [[1,2,2,'first'],[1,2,3,'second'],[1,2,4,'first'],[1,3,2,'second'],[1,3,3,'first'],[1,3,4,'second'],[1,4,2,'first'],[1,4,3,'second'],[1,4,4,'first'],[2,2,2,'first'],[2,2,3,'second'],[2,3,2,'second'],[2,3,3,'first'],[3,2,2,'first']]
+ [[1,1,2,'second'],[1,1,3,'first'],[1,2,2,'first'],[1,2,3,'second'],[1,2,4,'first'],[1,3,2,'second'],[1,3,3,'first'],[1,3,4,'second'],[1,4,2,'first'],[1,4,3,'second'],[1,4,4,'first'],[2,2,2,'first'],[2,2,3,'second'],[2,3,2,'second'],[2,3,3,'first'],[3,2,2,'first']]
 ];
 const additions=[
  {a1:[[1,1,2,'first']],b1:[[1,4,1,'first']],c1:[[1,5,3,'first']],ea:[[1,1,2,'first'],[1,0,3,'second']],eb:[[1,1,2,'first'],[1,1,3,'second']],ec:[[1,4,1,'first'],[1,4,4,'second']],ed:[[1,4,1,'first'],[1,5,2,'second']],ee:[[1,5,3,'first'],[1,5,4,'second']]},
- {p1:[[1,0,3,'second']],p2:[[1,4,4,'second']],c1:[[1,0,3,'second'],[1,1,1,'first']],c2:[[1,4,4,'second'],[1,4,3,'first']],e1:[[1,0,3,'second'],[1,0,4,'first']],e2:[[1,4,4,'second'],[1,5,4,'first']],e3:[[1,4,4,'second'],[1,4,3,'first'],[1,5,3,'second']],e4:[[1,0,3,'second'],[1,1,1,'first'],[1,0,2,'second']]},
- {ea:[[1,3,1,'first']],eb:[[1,1,3,'first']],ec:[[1,3,5,'first']]}
+ {p1:[[1,0,3,'second']],p2:[[1,4,4,'second']],c1:[[1,0,3,'second'],[1,1,1,'first']],c2:[[1,4,4,'second'],[1,4,3,'first']],e1:[[1,0,3,'second'],[1,0,4,'first']],e2:[[1,4,4,'second'],[1,5,4,'first']],e3:[[1,0,3,'second'],[1,1,1,'first'],[1,4,4,'second'],[1,4,3,'first'],[1,5,3,'second']],e4:[[1,0,3,'second'],[1,1,1,'first'],[1,4,4,'second'],[1,4,3,'first'],[1,0,2,'second']]},
+ {ea:[[1,3,1,'first']],eb:[[2,1,2,'first']],ec:[[1,3,5,'first']]}
 ];
 demoPack.scenarios.forEach((s,i)=>{
  for(const n of s.nodes)n.board={pieces:[...samples[i],...(additions[i][n.id]??[])].map(([layer,row,col,side])=>({layer,row,col,side})).sort((a,b)=>a.layer-b.layer||a.row-b.row||a.col-b.col)};
+});
+
+// Explicit candidate-to-placement associations. These are authored
+// illustrations and transitions, not generated legal moves.
+const placements=[
+ {start:[[1,1,2],[1,4,1],[1,5,3]],a1:[[1,0,3],[1,1,3]],b1:[[1,4,4],[1,5,2]],c1:[[1,5,4]]},
+ {start:[[1,0,3],[1,4,4]],p1:[[1,0,4],[1,1,1]],p2:[[1,5,4],[1,4,3]],c1:[[1,5,3],[1,0,2]],c2:[[1,0,2],[1,5,3]]},
+ {start:[[1,3,1],[2,1,2],[1,3,5]]}
+];
+demoPack.scenarios.forEach((s,i)=>{
+ for(const n of s.nodes)n.moves?.forEach((m,j)=>{
+  const [layer,row,col]=placements[i][n.id][j];m.at={layer,row,col};
+ });
 });
