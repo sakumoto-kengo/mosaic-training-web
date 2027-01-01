@@ -1,7 +1,7 @@
 // Extract questions from user-supplied, validated teaching graphs. No rules
 // engine, external service, or generated moves are used.
 import {analyzeScenario,getAnalysis} from './analysis.js';
-import {nodeAt} from './engine.js?v=0.8';
+import {nodeAt} from './engine.js?v=1.0';
 const DAY=86400000;
 const INTERVALS=[1,3,7,14,30];
 export const MAX_EVENTS=128;

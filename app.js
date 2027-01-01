@@ -1,17 +1,17 @@
 import {renderBoard} from './board.js?v=0.9';
-import {validatePack,nodeAt,bestMoves,moveTo,stats} from './engine.js?v=0.9';
+import {validatePack,nodeAt,bestMoves,moveTo,stats,CPU_PROFILES,normalizeCPUProfile,practiceNodes,buildPracticeCourse,TACTIC_TAGS} from './engine.js?v=1.0';
 import {getAnalysis,bestLine,reviewPath} from './analysis.js';
-import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft,applyBoardText} from './editor.js?v=0.9';
+import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft,applyBoardText} from './editor.js?v=1.0';
 import {buildPuzzleBank,reviewProgress,selectQuestions,recordEvent,validateAttemptDetails,eventInfo} from './puzzles.js?v=0.9';
 import {normalizeFilters,shortcutAction} from './ui.js';
-import {demoPack} from './demo.js';
-import {initial,load,save} from './storage.js';
+import {demoPack} from './demo.js?v=1.0';
+import {initial,load,save} from './storage.js?v=1.0';
 import {isToken,syncPacks,keepToken,recallToken,forgetToken,SyncFailure,syncFailureMessage} from './sync.js?v=0.10';
 
 const $=s=>document.querySelector(s);
 const root=$('#main');
 const demo=validatePack(demoPack).scenarios;
-let state=initial(), page='home', session=null, puzzle=null, selectedReview=null, dbOK=true, saveError='', queue=Promise.resolve(), notice='', worker=null, serial=0, lastCpu=0, timer=null, puzzleMode='all', puzzleTheme='all', puzzleDifficulty='all', puzzleCursor=0, puzzleLevelSource='auto', puzzleListPage=0, bankCache=null;
+let state=initial(), page='home', session=null, course=null, puzzle=null, selectedReview=null, dbOK=true, saveError='', queue=Promise.resolve(), notice='', worker=null, serial=0, lastCpu=0, timer=null, puzzleMode='all', puzzleTheme='all', puzzleDifficulty='all', puzzleCursor=0, puzzleLevelSource='auto', puzzleListPage=0, bankCache=null;
 let analysisScenario='',analysisNode='',analysisTrail=[],reviewIndex=0,draft=null,draftNode='',editorError='';
 const themes=['序盤','中盤','終盤','攻防','連鎖','その他'];
 function el(tag,attrs={},...children){
@@ -77,38 +77,66 @@ function statCards(){
 }
 function home(){
  const bank=puzzleBank(),progress=reviewProgress(bank,state.attempts),due=bank.items.filter(x=>progress.get(x.key).due).length;
- return box('',syncToken?box('sync-home',status(syncMessage,syncError?'error':'ok'),button('同期設定',()=>setPage('library'),'ghost')):null,box('hero',el('div',{class:'eyebrow'},'TRAIN · ANALYZE · REVIEW'),el('h1',{},'次の一手を、考える。'),sub('分岐教材を用いたCPU応手練習とタクティカル問題。自分の判断を振り返り、繰り返し練習できます。'),box('actions',button('CPU応手練習',()=>setPage('cpu'),'primary'),button('問題を解く',()=>setPage('puzzle')),due?button('復習する（'+due+'問）',()=>{puzzleMode='due';puzzleTheme='all';puzzleDifficulty='all';saveFilters();puzzleListPage=0;setPage('puzzle');}):null,session?.paused?button('中断した練習',()=>setPage('cpu')):null)),statCards(),box('view-section',el('h2',{},'練習メニュー'),box('cards',
+ return box('',syncToken?box('sync-home',status(syncMessage,syncError?'error':'ok'),button('同期設定',()=>setPage('library'),'ghost')):null,box('hero',el('div',{class:'eyebrow'},'TRAIN · ANALYZE · REVIEW'),el('h1',{},'次の一手を、考える。'),sub('分岐教材を用いたCPU応手練習とタクティカル問題。自分の判断を振り返り、繰り返し練習できます。'),box('actions',button('CPU応手練習',()=>setPage('cpu'),'primary'),button('問題を解く',()=>setPage('puzzle')),due?button('復習する（'+due+'問）',()=>{puzzleMode='due';puzzleTheme='all';puzzleDifficulty='all';saveFilters();puzzleListPage=0;setPage('puzzle');}):null,session?.paused?button('中断した練習',()=>setPage('cpu')):course&&course.results.length<course.queue.length?button('連続練習の続き',()=>setPage('cpu')):null)),statCards(),box('view-section',el('h2',{},'練習メニュー'),box('cards',
  box('card',el('h2',{},'CPU応手練習'),sub('教材内の選択肢をCPUが評価し、設定された難易度で応手します。'),box('actions',button('練習を始める',()=>setPage('cpu'),'primary'))),
  box('card',el('h2',{},'タクティカル問題'),sub('盤面から最善手を1回選び、正誤を確認します。'),box('actions',button('問題一覧',()=>setPage('puzzle'),'primary'))),
  box('card',el('h2',{},'棋譜・成績'),sub('完了した練習と問題正答率を端末内で振り返ります。'),box('actions',button('記録を見る',()=>{selectedReview=null;setPage('history');}))),
  box('card',el('h2',{},'局面分析'),sub('候補手を比較し、最善の分岐と評価を確認できます。'),box('actions',button('局面を分析',()=>setPage('analysis')))),
  box('card',el('h2',{},'教材管理'),sub('自作の局面・分岐データを編集・取り込み、バックアップできます。'),box('actions',button('教材を管理',()=>setPage('library')))))),box('callout','サンプルはオリジナルの分岐教材・説明用の多層盤面です。特定のゲームの対局ルールや公式CPUを再現するものではありません。評価は教材に記載された結果だけに基づきます。'));
 }
-let chosenScenario='';
+let chosenScenario='',chosenStart='';
+const cpuLabel=p=>CPU_PROFILES[normalizeCPUProfile(p)].label;
+const coursePending=()=>Boolean(course&&course.results.length<course.queue.length);
+const practiceLocked=()=>Boolean(session&&!session.finished)||coursePending();
+function courseSummary(){
+ if(!course)return null;
+ const total=course.queue.length,done=course.results.length,own=course.results.reduce((a,r)=>a+r.own,0),optimal=course.results.reduce((a,r)=>a+r.optimal,0);
+ return box('card spaced',el('h2',{},done===total?'連続練習完了':'連続練習'),box('result-item',el('span',{},'完了ラウンド'),el('b',{},done+' / '+total+' 回')),el('progress',{max:total,value:done,'aria-label':'連続練習の進捗'}),box('result-item',el('span',{},'最善着手'),el('b',{},own?optimal+' / '+own+' 手（'+Math.round(100*optimal/own)+'%）':'—')),sub('各ラウンドの棋譜は個別保存。教材内の評価に基づく成績です。'));
+}
+function startNextRound(){
+ if(!coursePending()||(session&&!session.finished))return;
+ const next=course.queue[course.results.length],s=scenariosById(next.scenarioId);
+ if(!s||!practiceNodes(s).some(n=>n.id===next.startNode)){notice='教材が見つかりません。完了したラウンドは保存済みです。';course=null;session=null;render();return;}
+ startSession(s,next.startNode,course.profile,course);
+}
 function cpu(){
- if(session?.paused)return box('',heading('CPU応手練習'),box('card pause-card',el('h2',{},'中断中の練習'),sub(session.scenario.title+' · '+session.path.length+'手 · Lv.'+session.level),box('result-item',el('span',{},'残り時間'),el('b',{class:'clock'},clock(remaining(session)))),box('actions',button('練習を再開',resumeSession,'primary'),button('終了して練習設定',resetSession,'ghost'))),sub('ページ移動中は時間を止めます。タブを閉じたり再読み込みすると中断中の練習は失われます。'));
+ if(!session&&course)return box('',heading('CPU応手練習'),courseSummary(),box('actions',coursePending()?button('次のラウンド',startNextRound,'primary'):null,button('終了して練習設定',resetSession,'ghost')));
+ if(session?.paused)return box('',heading('CPU応手練習'),box('card pause-card',el('h2',{},'中断中の練習'),sub(session.scenario.title+' · '+session.path.length+'手 · Lv.'+session.level+' · '+cpuLabel(session.profile)),box('result-item',el('span',{},'残り時間'),el('b',{class:'clock'},clock(remaining(session)))),box('actions',button('練習を再開',resumeSession,'primary'),button('終了して練習設定',resetSession,'ghost'))),sub('ページ移動中は時間を止めます。タブを閉じたり再読み込みすると中断中の練習は失われます。'));
  if(session)return practiceView(session);
- const all=catalog(), available=all.filter(s=>s.exerciseType!=='evaluated-position'&&(state.settings.side==='any'||nodeAt(s,s.start).turn===state.settings.side));
+ const all=catalog(), available=all.filter(s=>practiceNodes(s,state.settings.side).length);
  const chosen=available.find(s=>s.id===chosenScenario);
- if(!chosen && chosenScenario!=='random')chosenScenario='random';
+ if(!chosen && chosenScenario!=='random'){chosenScenario='random';chosenStart='';}
+ const starts=chosen?practiceNodes(chosen,state.settings.side):[];
+ if(chosen&&!starts.some(n=>n.id===chosenStart))chosenStart=starts.find(n=>n.id===chosen.start)?.id??starts[0]?.id??'';
  return box('',heading('CPU応手練習','教材の分岐上でCPUと交互に判断する練習です。'),box('card form',
  el('h2',{},'練習設定'),
  box('form-grid',
- field('開始手番',[['any','ランダム・指定なし'],['player','自分から'],['cpu','CPUから']],state.settings.side,v=>{state.settings.side=v;persist();render();}),
+ field('開始手番',[['any','ランダム・指定なし'],['player','自分から'],['cpu','CPUから']],state.settings.side,v=>{state.settings.side=v;chosenStart='';state.settings.chosenStart='';persist();render();}),
  field('難易度',[1,2,3,4,5].map(i=>[i,'Lv.'+i+['　ランダム','　1手評価','　2手評価','　先読み','　深い探索'][i-1]]),state.settings.level,v=>{state.settings.level=+v;persist();}),
+ field('CPUの応手傾向',Object.entries(CPU_PROFILES).map(([k,p])=>[k,p.label]),state.settings.cpuProfile,v=>{state.settings.cpuProfile=normalizeCPUProfile(v);persist();render();}),
  field('自分の持ち時間',[['0','無制限'],['5','5分'],['10','10分'],['15','15分']],state.settings.time,v=>{state.settings.time=+v;persist();}),
- field('評価表示',[['off','OFF'],['on','ON']],state.settings.showEval?'on':'off',v=>{state.settings.showEval=v==='on';persist();})),
- field('使用教材',[['random','ランダムに選択'],...available.map(s=>[s.id,s.title])],chosenScenario||'random',v=>{chosenScenario=v;state.settings.chosenScenario=v;persist();render();}),
+ field('評価表示',[['off','OFF'],['on','ON']],state.settings.showEval?'on':'off',v=>{state.settings.showEval=v==='on';persist();}),
+ field('連続練習回数',[1,3,5,10].map(n=>[n,n===1?'1回（単発）':n+'回']),state.settings.cpuRounds,v=>{state.settings.cpuRounds=+v;persist();render();})),
+ field('使用教材',[['random','ランダムに選択'],...available.map(s=>[s.id,s.title])],chosenScenario||'random',v=>{chosenScenario=v;chosenStart='';state.settings.chosenScenario=v;state.settings.chosenStart='';persist();render();}),
+ chosen?field('開始局面',starts.map(n=>[n.id,n.title+'（'+who(n.turn)+'）'+(n.id===chosen.start?' · 教材の開始':'' )]),chosenStart,v=>{chosenStart=v;state.settings.chosenStart=v;persist();render();}):null,
+ sub(state.settings.level===1?'Lv.1 は応手傾向にかかわらず無作為に選択します。':CPU_PROFILES[state.settings.cpuProfile].description+' 傾向によって最善応手以外も選びます。'),
+ state.settings.cpuRounds>1?sub('各ラウンドで時計をリセットし、終了のたびに棋譜を保存します。教材未指定なら一巡するまで同じ教材を繰り返しません。'):null,
+ CPU_PROFILES[state.settings.cpuProfile].tag&&!(chosen?[chosen]:available).some(s=>s.nodes.some(n=>n.turn==='cpu'&&n.moves.some(m=>m.tactic===CPU_PROFILES[state.settings.cpuProfile].tag)))?status('選択範囲に該当戦術タグがありません。この場合は標準応手になります。'):null,
  chosen?box('callout',chosen.description):available.length?box('callout','条件に合う教材の中からランダムに選択します。'):status('指定した手番の教材がありません。教材を追加するか、手番を変更してください。','error'),
  box('actions',button('練習開始',()=>{
-   const c=available.find(s=>s.id===chosenScenario)??available[Math.floor(Math.random()*available.length)];
-   if(c)startSession(c);
+   const plan=buildPracticeCourse(available,{side:state.settings.side,scenarioId:chosenScenario,startId:chosenStart,rounds:state.settings.cpuRounds});
+   if(!plan.length)return;
+   if(plan.length===1){const next=plan[0];startSession(scenariosById(next.scenarioId),next.startNode);}
+   else{course={id:uid(),queue:plan,results:[],profile:state.settings.cpuProfile,level:state.settings.level,time:state.settings.time,showEval:state.settings.showEval};startNextRound();}
  },'primary',!available.length),button('教材を追加',()=>setPage('library'),'ghost'))));
 }
-function startSession(s){
+function startSession(s,start=s.start,profile=state.settings.cpuProfile,run=null){
+ if(!practiceNodes(s).some(n=>n.id===start))return;
  boardViewLayer=0;cancelCPU();const now=Date.now();
- session={scenario:s,nodeId:s.start,path:[],level:state.settings.level,time:state.settings.time,
- remainingMs:state.settings.time*60000,turnAt:now,busy:false,paused:false,finished:false,feedback:'',timeout:false,logged:false,showEval:state.settings.showEval};
+ const time=run?.time??state.settings.time;
+ if(!run)course=null;
+ session={scenario:s,nodeId:start,startNode:start,profile:normalizeCPUProfile(profile),path:[],level:run?.level??state.settings.level,time,
+ remainingMs:time*60000,turnAt:now,busy:false,paused:false,finished:false,feedback:'',timeout:false,logged:false,showEval:run?.showEval??state.settings.showEval,...(run?{courseId:run.id,courseRound:run.results.length+1,courseSize:run.queue.length}:{})};
  render();focusTop();startTimer();maybeCPU();
 }
 function startTimer(){
@@ -134,7 +162,7 @@ function maybeCPU(){
  const s=session;s.busy=true;render();
  const token=++serial;
  try{
-   worker=new Worker('./cpu-worker.js',{type:'module'});
+   worker=new Worker('./cpu-worker.js?v=1.0',{type:'module'});
    const finish=()=>{worker?.terminate();worker=null;clearTimeout(lastCpu);};
    worker.onmessage=({data})=>{
      if(data.token!==token||serial!==token||session!==s)return;
@@ -143,7 +171,7 @@ function maybeCPU(){
      stepSession(data.move,'cpu');
    };
    worker.onerror=()=>{if(session!==s||serial!==token)return;finish();s.busy=false;s.feedback='CPU処理を再試行してください。';render();};
-   worker.postMessage({token,scenario:s.scenario,nodeId:s.nodeId,level:s.level});
+   worker.postMessage({token,scenario:s.scenario,nodeId:s.nodeId,level:s.level,profile:s.profile});
    lastCpu=setTimeout(()=>{if(session!==s||serial!==token)return;finish();s.busy=false;s.feedback='CPUの時間上限に達しました。再試行してください。';render();},5500);
  }catch(e){s.busy=false;s.feedback='CPU処理を開始できません: '+e.message;render();}
 }
@@ -166,7 +194,7 @@ function resumeSession(){
  s.paused=false;s.turnAt=Date.now();render();focusTop();startTimer();maybeCPU();
 }
 function resetSession(){
- cancelCPU();clearInterval(timer);timer=null;session=null;setPage('cpu');
+ cancelCPU();clearInterval(timer);timer=null;session=null;course=null;setPage('cpu');
 }
 function openRecord(id){if(!id)return;selectedReview=id;reviewIndex=0;setPage('history');}
 function finishSession(){
@@ -174,7 +202,9 @@ function finishSession(){
  if(s.time)s.remainingMs=remaining(s);
  cancelCPU();clearInterval(timer);s.finished=true;s.busy=false;
  const n=nodeAt(s.scenario,s.nodeId);
- if(!s.logged){s.logged=true;s.recordId=uid();state.sessions.push({id:s.recordId,at:new Date().toISOString(),scenarioId:s.scenario.id,title:s.scenario.title,level:s.level,score:s.timeout?null:n.score,timeout:s.timeout,path:structuredClone(s.path)});state.sessions=state.sessions.slice(-1000);persist();}
+ if(!s.logged){s.logged=true;s.recordId=uid();state.sessions.push({id:s.recordId,at:new Date().toISOString(),scenarioId:s.scenario.id,title:s.scenario.title,level:s.level,profile:s.profile,startNode:s.startNode,score:s.timeout?null:n.score,timeout:s.timeout,path:structuredClone(s.path),...(s.courseId?{courseId:s.courseId,courseRound:s.courseRound,courseSize:s.courseSize}:{})});state.sessions=state.sessions.slice(-1000);
+ if(course&&s.courseId===course.id&&s.courseRound===course.results.length+1){const d=reviewPath(s.scenario,s.startNode,s.path);course.results.push({recordId:s.recordId,own:d.own,optimal:d.optimal});}
+ persist();}
  render();
 }
 let boardViewLayer=0;
@@ -195,17 +225,17 @@ function practiceView(s){
  };
  const previous=s.path.at(-1),last=previous?nodeAt(s.scenario,previous.from).moves.find(m=>m.id===previous.moveId)?.at:null;
  const analysis=s.showEval&&n.turn!=='end'?bestMoves(s.scenario,n.id):null;
- const headingArea=box('session-head',box('',el('h2',{},'CPU応手練習'),el('div',{class:'meta'},s.scenario.title+' · Lv.'+s.level)),el('span',{class:'clock','aria-label':'残り時間'},clock(remaining(s))));
+ const headingArea=box('session-head',box('',el('h2',{},'CPU応手練習'),el('div',{class:'meta'},s.scenario.title+' · Lv.'+s.level+' · '+cpuLabel(s.profile)+(s.courseId?' · '+s.courseRound+'/'+s.courseSize+'回目':''))),el('span',{class:'clock','aria-label':'残り時間'},clock(remaining(s))));
  const choices=n.moves.map((m,i)=>{
    const score=analysis?.moves.find(x=>x.id===m.id)?.score;
    return el('button',{type:'button',class:'choice',disabled:!available,'aria-keyshortcuts':i<9?String(i+1):undefined,on:{click:()=>choose(m.id)}},el('span',{class:'letter'},String.fromCharCode(65+i%26)),el('span',{},m.label),score!=null?el('span',{class:'score'},score>0?'+'+score:score):null);
  });
  const activeText=finished?'練習終了':n.turn==='cpu'?(s.busy?'CPUが思考中…':'CPUの手番'):'あなたの手番';
- const controls=finished?[button('結果を検討',()=>openRecord(s.recordId),'primary'),button('同じ教材で再練習',()=>startSession(s.scenario)),button('練習設定',resetSession,'ghost')]:[
+ const controls=finished?[s.courseId&&coursePending()?button('次のラウンド',startNextRound,'primary'):null,button('結果を検討',()=>openRecord(s.recordId),s.courseId&&coursePending()?'ghost':'primary'),!coursePending()?button('同じ教材で再練習',()=>startSession(s.scenario,s.startNode,s.profile)):null,button('練習設定',resetSession,'ghost')]:[
   button('待った',undoSession,'ghost',!s.path.some(m=>m.side==='player')),
   button(s.showEval?'評価を隠す':'評価を表示',()=>{s.showEval=!s.showEval;render();},'ghost'),
   n.turn==='cpu'&&!s.busy?button('CPU再試行',maybeCPU):null,button('中断',()=>pauseSession(),'ghost')];
- return box('practice-page',headingArea,box('practice active-practice',box('card position-card',
+ return box('practice-page',headingArea,s.courseId&&finished?courseSummary():null,box('practice active-practice',box('card position-card',
  box('',...crumb(s.scenario)),el('div',{class:'turn-state spaced',role:'status','aria-live':'polite'},activeText),el('h2',{class:'position-title'},n.title),sub(n.description),visual(n,{targets,onMove:choose,last}),
  n.board&&targets.length?status(s.feedback,finished?'ok':''):null,
  n.turn==='end'?box('callout','教材上の終端評価: '+(n.score>0?'+':'')+n.score):null,
@@ -311,6 +341,11 @@ function answer(moveId){
 }
 const fmt=v=>v>0?'+'+v:String(v);
 const who=t=>t==='player'?'自分':t==='cpu'?'CPU':'終端';
+function configurePractice(s,id=s.start){
+ if(practiceLocked())return;
+ if(!practiceNodes(s).some(n=>n.id===id))return;
+ session=null;course=null;chosenScenario=s.id;chosenStart=id;state.settings.chosenScenario=s.id;state.settings.chosenStart=id;state.settings.side='any';persist();setPage('cpu');
+}
 function openAnalysis(s,id=s.start){analysisScenario=s.id;analysisNode=id;analysisTrail=[];setPage('analysis');}
 function candidates(s,id,choose=null,played=''){
  const a=getAnalysis(s,id);
@@ -328,7 +363,7 @@ function analysisPage(){
  status(notice,'ok'),box('card form',box('form-grid',field('教材',all.map(x=>[x.id,x.title]),s.id,v=>{analysisScenario=v;analysisNode='';analysisTrail=[];render();}),field('局面',s.nodes.map(x=>[x.id,x.title+'（'+who(x.turn)+'）']),n.id,v=>{analysisNode=v;analysisTrail=[];render();}))),
  box('practice',box('card position-card',box('',...crumb(s)),el('h2',{},n.title),sub(n.description),visual(n),
  box('result-item',el('span',{},who(n.turn)+' / 教材評価'),el('b',{class:'analysis-score'},fmt(a.score))),
- box('actions',button('戻る',()=>{analysisNode=analysisTrail.pop();render();},'ghost',!analysisTrail.length),button('開始局面',()=>{analysisNode=s.start;analysisTrail=[];render();},'ghost'),button('この局面を解く',()=>{setPage('puzzle');startPuzzle({s,n,key:s.id+':'+n.id});},'primary',!puzzleBank().byKey.has(s.id+':'+n.id)),button('教材を複製・編集',()=>openEditor(s)))),
+ box('actions',button('戻る',()=>{analysisNode=analysisTrail.pop();render();},'ghost',!analysisTrail.length),button('開始局面',()=>{analysisNode=s.start;analysisTrail=[];render();},'ghost'),button('この局面を解く',()=>{setPage('puzzle');startPuzzle({s,n,key:s.id+':'+n.id});},'primary',!puzzleBank().byKey.has(s.id+':'+n.id)),button('この局面からCPU練習',()=>configurePractice(s,n.id),'ghost',!practiceNodes(s).some(x=>x.id===n.id)||practiceLocked()),button('教材を複製・編集',()=>openEditor(s)))),
  box('card',el('h2',{},'候補手比較'),sub('評価が同率なら、すべて最善候補です。損失は手番側に不利な評価差。'),candidates(s,n.id,to=>{analysisTrail.push(n.id);analysisNode=to;render();}),el('h3',{class:'spaced'},'最善手順の一例'),line.rows.length?historyList(line.rows):box('empty','終端局面'),sub('到達評価 '+fmt(line.score)))));
 }
 function selectReview(id){selectedReview=id;reviewIndex=0;render();focusTop();}
@@ -336,27 +371,34 @@ function historyPage(){
  const st=stats(state.attempts), rows=Object.fromEntries(themes.map(t=>[t,stats(state.attempts.filter(x=>x.theme===t))]));
  const results=[...state.sessions].reverse(),attempts=[...state.attempts].reverse();
  const record=[...results,...attempts].find(r=>r.id===selectedReview);
+ const profiles=Object.fromEntries(Object.keys(CPU_PROFILES).map(k=>[k,{count:0,timeouts:0,own:0,optimal:0}]));
+ for(const r of results.slice(0,100)){
+   const row=profiles[normalizeCPUProfile(r.profile)];row.count++;if(r.timeout)row.timeouts++;
+   const s=scenariosById(r.scenarioId);if(!s)continue;
+   try{const d=reviewPath(s,r.startNode??s.start,r.path);row.own+=d.own;row.optimal+=d.optimal;}catch{/* keep count, omit invalid comparisons */}
+ }
  return box('',heading('棋譜・成績','この端末で完了した練習を振り返ります。'),statCards(),
  record?review(record):null,
  box('cards',box('card',el('h2',{},'テーマ別正答率'),Object.entries(rows).map(([t,r])=>box('result-item',el('span',{},t),el('b',{},r.count?r.rate+'%（'+r.solved+'/'+r.count+'問）':'—')))),
  box('card',el('h2',{},'最近の問題'),attempts.length?attempts.slice(0,30).map(a=>box('result-item',box('',el('b',{},a.title),el('div',{class:'meta'},new Date(a.at).toLocaleString('ja-JP'))),button(a.correct?'正解 · 検討':'要復習 · 検討',()=>selectReview(a.id)))):box('empty','まだ問題演習がありません。'))),
- box('view-section',el('h2',{},'CPU練習履歴'),box('card',results.length?results.slice(0,50).map(r=>box('result-item',box('',el('b',{},r.title),el('div',{class:'meta'},'Lv.'+r.level+' · '+new Date(r.at).toLocaleString('ja-JP'))),button(r.timeout?'時間切れ':'評価 '+r.score,()=>selectReview(r.id)))):box('empty','まだ完了した練習がありません。'))));
+ box('view-section',el('h2',{},'CPU傾向別の成績'),box('card',sub('直近100件の完了・時間切れ記録。教材内での最善着手率であり、対人勝率ではありません。'),Object.entries(profiles).map(([k,r])=>box('result-item',box('',el('b',{},cpuLabel(k)),el('div',{class:'meta'},r.count+'件 · 時間切れ '+r.timeouts+'件')),el('b',{},r.own?Math.round(100*r.optimal/r.own)+'%（'+r.optimal+'/'+r.own+'手）':'—'))))),
+ box('view-section',el('h2',{},'CPU練習履歴'),box('card',results.length?results.slice(0,50).map(r=>box('result-item',box('',el('b',{},r.title),el('div',{class:'meta'},'Lv.'+r.level+' · '+cpuLabel(r.profile)+(r.courseId?' · 連続 '+r.courseRound+'/'+r.courseSize:'')+' · '+new Date(r.at).toLocaleString('ja-JP'))),button(r.timeout?'時間切れ':'評価 '+r.score,()=>selectReview(r.id)))):box('empty','まだ完了した練習がありません。'))));
 }
 function review(r){
  const close=()=>{selectedReview=null;render();};
  try{
  const s=scenariosById(r.scenarioId);if(!s)throw new Error('教材が見つかりません。');
- const start=r.key?r.key.split(':')[1]:s.start,data=reviewPath(s,start,r.path);
+ const start=r.key?r.key.split(':')[1]:(r.startNode??s.start),data=reviewPath(s,start,r.path);
  reviewIndex=Math.max(0,Math.min(data.rows.length,reviewIndex));
  const step=reviewIndex?data.rows[reviewIndex-1]:null,n=nodeAt(s,step?.to??start);
  const compare=step?.from??start,limit=Math.max(1,...data.scores.map(Math.abs));
  const go=i=>{reviewIndex=i;render();};
- return box('card spaced',box('session-head',box('',el('h2',{},'練習の検討'),sub(r.title)),button('閉じる',close,'ghost')),
+ return box('card spaced',box('session-head',box('',el('h2',{},'練習の検討'),sub(r.title+(r.key?'':' · '+cpuLabel(r.profile)))),button('閉じる',close,'ghost')),
  box('kpi',box('',el('b',{},data.own?data.optimal+'/'+data.own:'—'),el('span',{},'自分の最善着手')),box('',el('b',{},data.own?data.maxLoss:'—'),el('span',{},'最大評価損失')),box('',el('b',{},fmt(data.scores.at(-1))),el('span',{},'最終局面評価'))),
  r.key?sub((r.answerMode==='single'?'1手問題の回答記録。':'問題の正誤は記録に基づきます。')+'選ばれなかった誤答は採用手の評価損失に含めません。'+(r.completed===false?' この問題は途中終了です。':'')+(r.durationMs!==undefined?' 所要時間 '+Math.round(r.durationMs/1000)+'秒。':'')):null,
  r.events?.length?box('view-section',el('h3',{},'誤答・解答表示の記録'),r.events.map(e=>{const info=eventInfo(s,e);return box('result-item',box('',el('b',{},e.kind==='wrong'?'誤答：'+info.label:info.label),el('div',{class:'meta'},e.step+'手後'+(info.loss!==null?' ／ 評価損失 '+info.loss:''))),button('局面を見る',()=>go(e.step),'ghost'));})):null,
  box('practice',box('position-card',el('h3',{},n.title),sub(n.description),visual(n,{last:step?nodeAt(s,step.from).moves.find(m=>m.id===step.moveId)?.at:null}),box('result-item',el('span',{},reviewIndex+' / '+data.rows.length+'手'),el('b',{},fmt(data.scores[reviewIndex]))),
- box('actions',button('最初',()=>go(0),'ghost',!reviewIndex),button('前の手',()=>go(reviewIndex-1),'ghost',!reviewIndex),button('次の手',()=>go(reviewIndex+1),'ghost',reviewIndex===data.rows.length),button('最後',()=>go(data.rows.length),'ghost',reviewIndex===data.rows.length),button('局面分析',()=>openAnalysis(s,n.id))),el('p',{class:'shortcut-hint meta'},'キーボード：← → / Home / End')),
+ box('actions',button('最初',()=>go(0),'ghost',!reviewIndex),button('前の手',()=>go(reviewIndex-1),'ghost',!reviewIndex),button('次の手',()=>go(reviewIndex+1),'ghost',reviewIndex===data.rows.length),button('最後',()=>go(data.rows.length),'ghost',reviewIndex===data.rows.length),button('局面分析',()=>openAnalysis(s,n.id)),button('この局面からCPU練習',()=>configurePractice(s,n.id),'ghost',!practiceNodes(s).some(x=>x.id===n.id)||practiceLocked())),el('p',{class:'shortcut-hint meta'},'キーボード：← → / Home / End')),
  box('',el('h3',{},step?'着手前の候補手':'開始局面の候補手'),step?status(who(step.side)+'：'+step.label+' / 損失 '+step.loss,step.best?'ok':'error'):null,candidates(s,compare,null,step?.moveId))),
  el('h3',{class:'spaced'},'評価の推移'),sub('正の値は自分有利、負の値はCPU有利。教材スコアの推移であり、勝率ではありません。'),
  box('timeline',data.scores.map((v,i)=>box('timeline-row',button(i===0?'開始':i+'. '+data.rows[i-1].label,()=>go(i),i===reviewIndex?'primary':'ghost'),el('meter',{min:-limit,max:limit,low:-limit,high:limit,optimum:limit,value:v,'aria-label':i+'手目の評価 '+fmt(v)}),el('b',{},fmt(v))))));
@@ -392,7 +434,7 @@ function editorPage(){
  box('actions',button('盤面をプレビュー',()=>editAction(()=>applyBoardText(n)),'ghost')),
  n.board?visual(n):null,
  editField(n.turn==='end'?'終端評価':'途中評価',n.turn==='end'?n.score:n.estimate,v=>{n[n.turn==='end'?'score':'estimate']=v.trim()===''?NaN:Number(v);},false,'number'),
- n.turn==='end'?box('actions',button('この終端を展開',()=>editAction(()=>expandLeaf(d,n.id)))):box('candidate-list',n.moves.map((m,i)=>box('candidate',editField('選択肢 '+(i+1),m.label,v=>m.label=v),editField('解説 '+(i+1),m.explanation,v=>m.explanation=v,true),editField('着手座標 '+(i+1)+'（段,行,列・任意）',m.atText??(m.at?[m.at.layer,m.at.row,m.at.col].join(','):''),v=>m.atText=v),box('actions',button('遷移先を編集',()=>{draftNode=m.to;render();},'ghost'),button('分岐を削除',()=>editAction(()=>removeBranch(d,n.id,m.id)),'ghost',n.moves.length<2)))),button('分岐追加',()=>editAction(()=>addBranch(d,n.id)))),
+ n.turn==='end'?box('actions',button('この終端を展開',()=>editAction(()=>expandLeaf(d,n.id)))):box('candidate-list',n.moves.map((m,i)=>box('candidate',editField('選択肢 '+(i+1),m.label,v=>m.label=v),editField('解説 '+(i+1),m.explanation,v=>m.explanation=v,true),field('戦術タグ '+(i+1),[['','指定なし'],...Object.entries(TACTIC_TAGS)],m.tactic??'',v=>{if(v)m.tactic=v;else delete m.tactic;}),editField('着手座標 '+(i+1)+'（段,行,列・任意）',m.atText??(m.at?[m.at.layer,m.at.row,m.at.col].join(','):''),v=>m.atText=v),box('actions',button('遷移先を編集',()=>{draftNode=m.to;render();},'ghost'),button('分岐を削除',()=>editAction(()=>removeBranch(d,n.id,m.id)),'ghost',n.moves.length<2)))),button('分岐追加',()=>editAction(()=>addBranch(d,n.id)))),
  box('actions',button('検証して保存',saveDraft,'primary'),button('教材管理へ戻る',()=>setPage('library'),'ghost'))));
 }
 const uid=()=>crypto.randomUUID?.()??('r-'+Date.now()+'-'+Math.random().toString(36).slice(2));
@@ -420,8 +462,14 @@ function validateHistory(records,kind,known){
     if(typeof r.correct!=='boolean'||!n||n.length!==2||n[0]!==r.scenarioId||!themes.includes(r.theme)||!known.get(r.scenarioId).nodes.some(x=>x.id===n[1]&&x.turn==='player')|| (path.length&&path[0].from!==n[1]))throw new Error('正答履歴が不正です。');
     return {...base,key:r.key,theme:r.theme,correct:r.correct,...validateAttemptDetails(known.get(r.scenarioId),n[1],path,r)};
   }
-  if(![1,2,3,4,5].includes(r.level)||typeof r.timeout!=='boolean'||(!r.timeout&&(typeof r.score!=='number'||!Number.isFinite(r.score)))||(path.length&&path[0].from!==known.get(r.scenarioId).start))throw new Error('CPU履歴が不正です。');
-  return {...base,level:r.level,timeout:r.timeout,score:r.timeout?null:r.score};
+  const s=known.get(r.scenarioId),startNode=r.startNode??s.start;
+  if(![1,2,3,4,5].includes(r.level)||typeof r.timeout!=='boolean'||(!r.timeout&&(typeof r.score!=='number'||!Number.isFinite(r.score)))||!practiceNodes(s).some(n=>n.id===startNode)||(path.length&&path[0].from!==startNode)||(r.profile!==undefined&&(typeof r.profile!=='string'||!Object.hasOwn(CPU_PROFILES,r.profile))))throw new Error('CPU履歴が不正です。');
+  let courseData={};
+  if(r.courseId!==undefined||r.courseRound!==undefined||r.courseSize!==undefined){
+   if(typeof r.courseId!=='string'||!r.courseId||r.courseId.length>100||![3,5,10].includes(r.courseSize)||!Number.isInteger(r.courseRound)||r.courseRound<1||r.courseRound>r.courseSize)throw new Error('連続練習の記録が不正です。');
+   courseData={courseId:r.courseId,courseRound:r.courseRound,courseSize:r.courseSize};
+  }
+  return {...base,level:r.level,startNode,profile:normalizeCPUProfile(r.profile),timeout:r.timeout,score:r.timeout?null:r.score,...courseData};
  });
 }
 let importBusy=false,syncBusy=false,connectionBusy=false,syncToken=null,syncMessage='',syncError=false,syncLast=0,remembered=false;
@@ -523,7 +571,7 @@ function library(){
  box('actions',button('新規教材を作成',()=>openEditor(),'primary'),draft?button('編集中の教材に戻る',()=>setPage('editor')):null),
  syncCard(),box('cards',box('card',el('h2',{},'教材を取り込む'),sub('複数のJSON教材・問題パックをまとめて選択できます。1教材4 MiB以内、一度に100ファイル・合計64 MiB以内。盤面問題は自動で問題一覧に追加します。'),input,status(notice,notice.startsWith('読み込み失敗')?'error':'ok'),box('actions',button('教材の形式サンプル',()=>download('scenario-example.json',demoPack),'ghost'))),
  box('card',el('h2',{},'バックアップ'),sub('教材と練習履歴をJSONで保存します。別の端末ではこのファイルを読み込めます。ブラウザ内のデータは削除される可能性があります。大容量の場合は教材ごとにバックアップしてください。'),box('actions',button('バックアップ書き出し',()=>download('tactic-lab-backup.json',{format:'tactic-lab-backup-v1',packs:state.packs,attempts:state.attempts,sessions:state.sessions}),'primary')))),
- box('view-section',el('h2',{},'利用可能な教材（'+all.length+'件）'),box('library-list',all.map(s=>box('library-item',box('',el('h3',{},s.title),...crumb(s),el('p',{},s.description)),box('actions',s.exerciseType==='evaluated-position'?tag('評価記録問題',true):button('CPU練習',()=>{chosenScenario=s.id;state.settings.chosenScenario=s.id;state.settings.side='any';persist();setPage('cpu');}),button('分析',()=>openAnalysis(s)),button('複製・編集',()=>openEditor(s)),button('教材別バックアップ',()=>download('tactic-lab-'+s.id+'.json',{format:'tactic-lab-backup-v1',packs:demo.some(d=>d.id===s.id)?[]:[{version:1,scenarios:[s]}],attempts:state.attempts.filter(r=>r.scenarioId===s.id),sessions:state.sessions.filter(r=>r.scenarioId===s.id)}),'ghost')))))));
+ box('view-section',el('h2',{},'利用可能な教材（'+all.length+'件）'),box('library-list',all.map(s=>box('library-item',box('',el('h3',{},s.title),...crumb(s),el('p',{},s.description)),box('actions',s.exerciseType==='evaluated-position'?tag('評価記録問題',true):button('CPU練習',()=>configurePractice(s,s.start),'ghost',practiceLocked()),button('分析',()=>openAnalysis(s)),button('複製・編集',()=>openEditor(s)),button('教材別バックアップ',()=>download('tactic-lab-'+s.id+'.json',{format:'tactic-lab-backup-v1',packs:demo.some(d=>d.id===s.id)?[]:[{version:1,scenarios:[s]}],attempts:state.attempts.filter(r=>r.scenarioId===s.id),sessions:state.sessions.filter(r=>r.scenarioId===s.id)}),'ghost')))))));
 }
 document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.page===page)return;if(b.dataset.page==='history')selectedReview=null;setPage(b.dataset.page);}));
 document.addEventListener?.('keydown',e=>{
@@ -543,12 +591,15 @@ try{
  state=saved;
  state.packs=state.packs.map(validatePack);
  state.settings={...initial().settings,...state.settings};
+ state.settings.cpuProfile=normalizeCPUProfile(state.settings.cpuProfile);
+ if(![1,3,5,10].includes(state.settings.cpuRounds))state.settings.cpuRounds=1;
  if(![1,2,3,4,5].includes(state.settings.level))state.settings.level=3;
  if(![0,5,10,15].includes(state.settings.time))state.settings.time=0;
  if(!['any','player','cpu'].includes(state.settings.side))state.settings.side='any';
  const filters=normalizeFilters(state.settings.puzzleFilters,themes);
  puzzleMode=filters.mode;puzzleTheme=filters.theme;puzzleDifficulty=filters.difficulty;puzzleLevelSource=filters.levelSource;
  chosenScenario=typeof state.settings.chosenScenario==='string'&&catalog().some(s=>s.id===state.settings.chosenScenario)?state.settings.chosenScenario:'random';
+ chosenStart=typeof state.settings.chosenStart==='string'?state.settings.chosenStart:'';
 }catch(e){dbOK=false;state=initial();saveError='端末内データベースを利用できません。このセッションのデータはバックアップしてください。';console.error(e);}
 render();
 

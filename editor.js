@@ -1,5 +1,5 @@
 import {validateBoard,validateCoordinate} from './board.js';
-import {validatePack} from './engine.js?v=0.8';
+import {validatePack} from './engine.js?v=1.0';
 const leaf=(id,score=0)=>({id,title:'新しい結果',description:'結果の説明を入力してください。',turn:'end',position:[],score,moves:[]});
 const edge=(id,to,label)=>({id,to,label,explanation:''});
 export function newDraft(id){

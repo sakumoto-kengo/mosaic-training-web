@@ -52,3 +52,16 @@ demoPack.scenarios.forEach((s,i)=>{
   const [layer,row,col]=placements[i][n.id][j];m.at={layer,row,col};
  });
 });
+
+// These labels are author annotations on the original illustrative choices.
+// They are not inferred from board geometry or a real game's rules.
+const authoredTags=[
+ {a1:{a:'deny',b:'attack'},b1:{a:'deny',b:'deny'}},
+ {start:{a:'attack',b:'attack'},c1:{a:'attack'},c2:{a:'deny',b:'attack'}},
+ {}
+];
+demoPack.scenarios.forEach((s,i)=>{
+ for(const n of s.nodes)for(const m of n.moves??[]){
+  const tag=authoredTags[i][n.id]?.[m.id];if(tag)m.tactic=tag;
+ }
+});

@@ -4,6 +4,43 @@ export const LEVELS = [
   {depth:1, ms:0, random:true}, {depth:1,ms:100},
   {depth:2,ms:300}, {depth:5,ms:1000}, {depth:64,ms:3000}
 ];
+// Opponent styles use ONLY the authored finite graph and its supplied estimates.
+export const TACTIC_TAGS=Object.freeze({
+ attack:'攻撃',deny:'妨害',chain:'連鎖',upper:'上層',multilayerL:'多層L字'
+});
+export const CPU_PROFILES=Object.freeze({
+ standard:{label:'標準（最善応手）',description:'指定した深さで最も厳しい応手を選ぶ。'},
+ pressure:{label:'短期圧力型',description:'評価が近い候補の中から直後の自分側の評価が低い応手を優先。'},
+ trap:{label:'反撃・誘導型',description:'評価が近い候補の中から次の判断で評価差が大きい応手を優先。'},
+ variety:{label:'変化重視型',description:'評価が近い候補からランダムに選択し、異なる変化を練習。'},
+ ...Object.fromEntries(Object.entries(TACTIC_TAGS).map(([tag,label])=>[tag,{label:label+'特化型',tag,description:'教材作成者が「'+label+'」と指定した評価の近い応手を優先。該当候補がなければ標準応手。'}]))
+});
+export const normalizeCPUProfile=p=>typeof p==='string'&&Object.hasOwn(CPU_PROFILES,p)?p:'standard';
+export function practiceNodes(s,side='any'){
+ if(s.exerciseType==='evaluated-position')return [];
+ return s.nodes.filter(n=>n.turn!=='end'&&(side==='any'||n.turn===side));
+}
+// A course repeats an explicitly selected authored node, or shuffles eligible
+// scenarios without repetition within each cycle. It never generates a move.
+export function buildPracticeCourse(scenarios,{side='any',scenarioId='random',startId='',rounds=1,random=Math.random}={}){
+ if(![1,3,5,10].includes(rounds))return [];
+ const eligible=scenarios.filter(s=>practiceNodes(s,side).length);
+ const picked=eligible.find(s=>s.id===scenarioId);
+ const select=s=>{
+   const nodes=practiceNodes(s,side);
+   const start=nodes.find(n=>s===picked&&n.id===startId)??nodes.find(n=>n.id===s.start)??nodes[Math.floor(random()*nodes.length)];
+   return {scenarioId:s.id,startNode:start.id};
+ };
+ if(picked)return Array.from({length:rounds},()=>select(picked));
+ if(!eligible.length)return [];
+ const out=[];
+ while(out.length<rounds){
+   const pool=[...eligible];
+   for(let i=pool.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+   for(const s of pool){out.push(select(s));if(out.length===rounds)break;}
+ }
+ return out;
+}
 const fail = msg => { throw new Error(msg); };
 const str = (s, n=200) => typeof s === 'string' && s.length > 0 && s.length <= n;
 const finite = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v)<=1e6;
@@ -34,13 +71,15 @@ export function validatePack(pack) {
         if(!m ||!validId(m.id) || ms.has(m.id) || !str(m.label,120) ||!validId(m.to) || (m.explanation!=null && (typeof m.explanation!=='string'||m.explanation.length>600))) fail('選択肢が不正です。');
         ms.add(m.id);
         const at=m.at===undefined?undefined:validateCoordinate(m.at);
+        const tactic=m.tactic;
+        if(tactic!==undefined&&(typeof tactic!=='string'||!Object.hasOwn(TACTIC_TAGS,tactic)))fail('戦術タグが不正です。');
         if(at){
           const key=coordinateKey(at);
           if(!board.board)fail('着手座標には出発局面の盤面が必要です。');
           if(coordinates.has(key)||board.board.pieces.some(p=>coordinateKey(p)===key))fail('着手座標が重複しているか、既にコマがあります。');
           coordinates.add(key);
         }
-        return {id:m.id,label:m.label,to:m.to,explanation:m.explanation??'',...(at?{at}:{})};
+        return {id:m.id,label:m.label,to:m.to,explanation:m.explanation??'',...(at?{at}:{}),...(tactic?{tactic}:{})};
       });
       return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),...board,estimate:n.estimate,moves};
     });
@@ -104,7 +143,7 @@ export function evaluate(s, root, {depth=64, deadline=Infinity, now=()=>performa
   return {moves,score:moves[0].score,exact:!limited,visited,depth};
 }
 export function bestMoves(s,id){const r=evaluate(s,id);return {...r,best:r.moves.filter(m=>m.score===r.score).map(m=>m.id)};}
-export function chooseCPU(s,id,level,{random=Math.random,now=()=>performance.now()}={}){
+export function chooseCPU(s,id,level,{random=Math.random,now=()=>performance.now(),profile='standard'}={}){
   const n=nodeAt(s,id);if(n.turn!=='cpu') fail('CPU手番ではありません。');
   const cfg=LEVELS[level-1];if(!cfg)fail('不正な難易度。');
   if(cfg.random)return {move:n.moves[Math.min(n.moves.length-1,Math.floor(random()*n.moves.length))].id,depth:0,exact:false};
@@ -112,8 +151,32 @@ export function chooseCPU(s,id,level,{random=Math.random,now=()=>performance.now
   for(let d=2;d<=cfg.depth&&!last.exact&&now()<deadline;d++){
     try{last=evaluate(s,id,{depth:d,deadline,now});}catch(e){if(e.message!=='time')throw e;break;}
   }
-  const best=last.moves.filter(m=>m.score===last.score);
-  return {move:best[Math.min(best.length-1,Math.floor(random()*best.length))].id,depth:last.depth,exact:last.exact};
+  const style=normalizeCPUProfile(profile);
+  const spread=last.moves.at(-1).score-last.score;
+  // At higher levels the style may deviate only a small fraction of the
+  // available score spread. Standard never deliberately sacrifices value.
+  const margin=spread*([0,0.4,0.3,0.2,0.1][level-1]);
+  let candidates=last.moves.filter(m=>m.score<=last.score+(style==='standard'?0:margin));
+  const by=new Map(s.nodes.map(n=>[n.id,n]));
+  const immediate=m=>{const q=by.get(m.to);return q.turn==='end'?q.score:q.estimate;};
+  const swing=m=>{
+    const q=by.get(m.to);
+    if(q.turn!=='player')return 0;
+    const vals=q.moves.map(immediate);
+    return Math.max(...vals)-Math.min(...vals);
+  };
+  const tag=CPU_PROFILES[style].tag;
+  if(tag){
+    const tagged=candidates.filter(m=>m.tactic===tag);
+    candidates=tagged.length?tagged:last.moves.filter(m=>m.score===last.score);
+  }else if(style==='pressure'){
+    const best=Math.min(...candidates.map(immediate));
+    candidates=candidates.filter(m=>immediate(m)===best);
+  }else if(style==='trap'){
+    const best=Math.max(...candidates.map(swing));
+    candidates=candidates.filter(m=>swing(m)===best);
+  }
+  return {move:candidates[Math.min(candidates.length-1,Math.floor(random()*candidates.length))].id,depth:last.depth,exact:last.exact};
 }
 export function moveTo(s,nodeId,moveId){const n=nodeAt(s,nodeId),m=n.moves.find(m=>m.id===moveId);if(!m)fail('選択肢が見つかりません。');return {move:m,node:nodeAt(s,m.to)};}
 export function stats(attempts){const solved=attempts.filter(x=>x.correct).length;return {count:attempts.length,solved,rate:attempts.length?Math.round(100*solved/attempts.length):0};}
