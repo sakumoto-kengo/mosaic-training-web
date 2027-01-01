@@ -1,11 +1,12 @@
-import {renderBoard} from './board.js?v=0.8';
-import {validatePack,nodeAt,bestMoves,moveTo,stats} from './engine.js?v=0.8';
+import {renderBoard} from './board.js?v=0.9';
+import {validatePack,nodeAt,bestMoves,moveTo,stats} from './engine.js?v=0.9';
 import {getAnalysis,bestLine,reviewPath} from './analysis.js';
-import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft,applyBoardText} from './editor.js?v=0.8';
-import {buildPuzzleBank,reviewProgress,selectQuestions,recordEvent,validateAttemptDetails,eventInfo} from './puzzles.js?v=0.8';
+import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft,applyBoardText} from './editor.js?v=0.9';
+import {buildPuzzleBank,reviewProgress,selectQuestions,recordEvent,validateAttemptDetails,eventInfo} from './puzzles.js?v=0.9';
 import {normalizeFilters,shortcutAction} from './ui.js';
 import {demoPack} from './demo.js';
 import {initial,load,save} from './storage.js';
+import {isToken,syncPacks,keepToken,recallToken,forgetToken} from './sync.js?v=0.9';
 
 const $=s=>document.querySelector(s);
 const root=$('#main');
@@ -76,7 +77,7 @@ function statCards(){
 }
 function home(){
  const bank=puzzleBank(),progress=reviewProgress(bank,state.attempts),due=bank.items.filter(x=>progress.get(x.key).due).length;
- return box('',box('hero',el('div',{class:'eyebrow'},'TRAIN · ANALYZE · REVIEW'),el('h1',{},'次の一手を、考える。'),sub('分岐教材を用いたCPU応手練習とタクティカル問題。自分の判断を振り返り、繰り返し練習できます。'),box('actions',button('CPU応手練習',()=>setPage('cpu'),'primary'),button('問題を解く',()=>setPage('puzzle')),due?button('復習する（'+due+'問）',()=>{puzzleMode='due';puzzleTheme='all';puzzleDifficulty='all';saveFilters();puzzleListPage=0;setPage('puzzle');}):null,session?.paused?button('中断した練習',()=>setPage('cpu')):null)),statCards(),box('view-section',el('h2',{},'練習メニュー'),box('cards',
+ return box('',syncToken?box('sync-home',status(syncMessage,syncError?'error':'ok'),button('同期設定',()=>setPage('library'),'ghost')):null,box('hero',el('div',{class:'eyebrow'},'TRAIN · ANALYZE · REVIEW'),el('h1',{},'次の一手を、考える。'),sub('分岐教材を用いたCPU応手練習とタクティカル問題。自分の判断を振り返り、繰り返し練習できます。'),box('actions',button('CPU応手練習',()=>setPage('cpu'),'primary'),button('問題を解く',()=>setPage('puzzle')),due?button('復習する（'+due+'問）',()=>{puzzleMode='due';puzzleTheme='all';puzzleDifficulty='all';saveFilters();puzzleListPage=0;setPage('puzzle');}):null,session?.paused?button('中断した練習',()=>setPage('cpu')):null)),statCards(),box('view-section',el('h2',{},'練習メニュー'),box('cards',
  box('card',el('h2',{},'CPU応手練習'),sub('教材内の選択肢をCPUが評価し、設定された難易度で応手します。'),box('actions',button('練習を始める',()=>setPage('cpu'),'primary'))),
  box('card',el('h2',{},'タクティカル問題'),sub('盤面から最善手を1回選び、正誤を確認します。'),box('actions',button('問題一覧',()=>setPage('puzzle'),'primary'))),
  box('card',el('h2',{},'棋譜・成績'),sub('完了した練習と問題正答率を端末内で振り返ります。'),box('actions',button('記録を見る',()=>{selectedReview=null;setPage('history');}))),
@@ -423,26 +424,15 @@ function validateHistory(records,kind,known){
   return {...base,level:r.level,timeout:r.timeout,score:r.timeout?null:r.score};
  });
 }
-let importBusy=false;
-async function importFiles(files){
- const list=Array.from(files??[]);if(!list.length||importBusy)return;
- if(list.length>100||list.some(f=>f.size>BACKUP_BYTES)||list.reduce((sum,f)=>sum+f.size,0)>BACKUP_BYTES){notice='読み込み失敗: 一度に100ファイル、合計64 MiB以内です。';render();return;}
- importBusy=true;notice='読み込み中…';render();
- try{
-  let packs=[],attempts=[],sessions=[];
-  const backups=[];
-  for(const file of list){
-   const raw=JSON.parse(await file.text());
-   if(raw?.format==='tactic-lab-backup-v1'){
-    if(!Array.isArray(raw.packs)||raw.packs.length>100)throw new Error('バックアップの教材数が不正です。');
-    packs.push(...raw.packs.map(validatePack));backups.push(raw);
-   }else{if(file.size>PACK_BYTES)throw new Error('教材ファイルは4 MiB以内です。');packs.push(validatePack(raw));}
-  }
+let importBusy=false,syncBusy=false,connectionBusy=false,syncToken=null,syncMessage='',syncError=false,syncLast=0,remembered=false;
+function syncRender(){if(page==='home'||page==='library'||(page==='puzzle'&&!puzzle))render();}
+function mergePacks(packs,backups=[],receipts=null){
+  let attempts=[],sessions=[];
   const old=catalog(),known=new Map(old.map(s=>[s.id,s])),before=puzzleBank().items.length;
   const added=[];
   for(const p of packs){for(const s of p.scenarios){
     if(known.has(s.id)){
-      if(JSON.stringify(known.get(s.id))!==JSON.stringify(s))throw new Error('異なる内容の同じIDが存在します: '+s.id);
+      if(JSON.stringify(known.get(s.id))!==JSON.stringify(s))throw new Error('異なる内容の同じIDが存在します。');
     }else{known.set(s.id,s);added.push(s);}
   }}
   if(known.size-demo.length>1000)throw new Error('保存できる教材は最大1000件です。');
@@ -456,16 +446,82 @@ async function importFiles(files){
   }
   const after=buildPuzzleBank([...demo,...combined],{boardOnly:true}).items.length;
   state.packs=nextPacks;state.attempts=nextAttempts;state.sessions=nextSessions;
-  persist();notice='追加内容を読み込みました。追加教材 '+added.length+'件。新規問題 '+Math.max(0,after-before)+'問。既存教材は変更していません。';
+  if(receipts)state.settings.syncReceipts={...(state.settings.syncReceipts??{}),...receipts};
+  return {added:added.length,questions:Math.max(0,after-before)};
+}
+async function syncNow(){
+ if(!syncToken||syncBusy||importBusy||!dbOK)return false;
+ syncBusy=true;syncError=false;syncMessage='非公開の問題を確認中…';syncLast=Date.now();syncRender();
+ try{
+  const result=await syncPacks(syncToken,{receipts:state.settings.syncReceipts??{},knownIds:new Set(catalog().map(s=>s.id)),onBatch:async(packs,receipts)=>{
+   const result=mergePacks(packs.map(validatePack),[],receipts);
+   // Preserve the import and existing records in one IndexedDB snapshot.
+   persist();await queue;if(saveError)throw Error('端末への保存を確認できません。バックアップしてください。');
+   return result;
+  }});
+  syncMessage='同期完了：新規問題 '+result.questions+'問（保管庫 '+result.total+'問）'+(result.remaining?'。残りは次回同期します。':'。');
+  return true;
+ }catch(e){syncError=true;syncMessage='同期できませんでした。接続権限・ネット接続・端末容量を確認してください。取り込み済みの問題は保持されます。';return false;}
+ finally{syncBusy=false;syncRender();}
+}
+async function connect(token,remember){
+ if(connectionBusy||syncBusy||importBusy)return;
+ if(!isToken(token)){syncError=true;syncMessage='GitHubのFine-grained personal access token を入力してください。';syncRender();return;}
+ connectionBusy=true;syncToken=token;remembered=false;
+ try{
+  // Replacing a connection removes any old stored credential first.
+  await forgetToken();
+  const ok=await syncNow();
+  if(!ok){syncToken=null;return;}
+  if(remember){try{await keepToken(token);remembered=true;}catch{syncMessage+=' 接続の端末保存に失敗しました。このタブ内のみ接続します。';}}
+ }catch{syncToken=null;syncError=true;syncMessage='接続設定を更新できませんでした。';}
+ finally{connectionBusy=false;syncRender();}
+}
+async function disconnect(){
+ if(connectionBusy||syncBusy)return;
+ connectionBusy=true;syncToken=null;remembered=false;
+ try{await forgetToken();syncError=false;syncMessage='接続を解除しました。取り込み済み問題と成績は残ります。';}
+ catch{syncError=true;syncMessage='端末に保存した接続を削除できませんでした。ブラウザのサイトデータを削除するかGitHubでトークンを失効させてください。';}
+ finally{connectionBusy=false;syncRender();}
+}
+function syncCard(){
+ const pw=el('input',{type:'password',id:'sync-token',autocomplete:'off',spellcheck:'false',autocapitalize:'off',placeholder:'Fine-grained token',disabled:connectionBusy||!dbOK});
+ const remember=el('input',{type:'checkbox',id:'sync-remember',disabled:connectionBusy||!dbOK});
+ const info=syncToken?sub(remembered?'この端末に接続を保存済み。サイトを開くと自動同期します。':'このタブを開いている間だけ接続します。'):sub('GitHubの問題専用Privateリポジトリ（mosaic-training-puzzles）のContents: Read-onlyに限定したFine-grained tokenを登録してください。');
+ return box('card sync-card',el('h2',{},'非公開問題の自動同期'),info,
+ syncToken?box('actions',button('今すぐ同期',syncNow,'primary',syncBusy||importBusy||connectionBusy),button('接続を解除',disconnect,'ghost',syncBusy||connectionBusy)):
+ box('',box('field sync-field',el('label',{for:'sync-token'},'読み取り専用トークン'),pw),
+ box('sync-opt',remember,el('label',{for:'sync-remember'},'この端末に接続を保存（個人端末のみ）')),
+ sub('トークンはGitHub APIへの読み取り通信にだけ使用。保存を選ぶと端末内で暗号化しますが、同じサイトのコードから利用できます。共有端末では保存しないでください。'),
+ box('actions',button('接続して同期',()=>{const t=pw.value.trim(),r=remember.checked;pw.value='';connect(t,r);},'primary',connectionBusy||importBusy||!dbOK))),
+ status(syncMessage,syncError?'error':'ok'));
+}
+
+async function importFiles(files){
+ const list=Array.from(files??[]);if(!list.length||importBusy||syncBusy||connectionBusy)return;
+ if(list.length>100||list.some(f=>f.size>BACKUP_BYTES)||list.reduce((sum,f)=>sum+f.size,0)>BACKUP_BYTES){notice='読み込み失敗: 一度に100ファイル、合計64 MiB以内です。';render();return;}
+ importBusy=true;notice='読み込み中…';render();
+ try{
+  let packs=[];
+  const backups=[];
+  for(const file of list){
+   const raw=JSON.parse(await file.text());
+   if(raw?.format==='tactic-lab-backup-v1'){
+    if(!Array.isArray(raw.packs)||raw.packs.length>100)throw new Error('バックアップの教材数が不正です。');
+    packs.push(...raw.packs.map(validatePack));backups.push(raw);
+   }else{if(file.size>PACK_BYTES)throw new Error('教材ファイルは4 MiB以内です。');packs.push(validatePack(raw));}
+  }
+  const result=mergePacks(packs,backups);
+  persist();notice='追加内容を読み込みました。追加教材 '+result.added+'件。新規問題 '+result.questions+'問。既存教材は変更していません。';
  }catch(e){notice='読み込み失敗: '+e.message;}
  finally{importBusy=false;render();}
 }
 function library(){
  const all=catalog();
- const input=el('input',{class:'file-input',type:'file',accept:'.json,application/json',multiple:true,disabled:importBusy,'aria-label':'JSON教材またはバックアップ',on:{change:e=>importFiles(e.target.files)}});
+ const input=el('input',{class:'file-input',type:'file',accept:'.json,application/json',multiple:true,disabled:importBusy||syncBusy||connectionBusy,'aria-label':'JSON教材またはバックアップ',on:{change:e=>importFiles(e.target.files)}});
  return box('',heading('教材管理','研究データや自身で作成した教材は公開ファイルに含めず、端末内で取り込みます。'),
  box('actions',button('新規教材を作成',()=>openEditor(),'primary'),draft?button('編集中の教材に戻る',()=>setPage('editor')):null),
- box('cards',box('card',el('h2',{},'教材を取り込む'),sub('複数のJSON教材・問題パックをまとめて選択できます。1教材4 MiB以内、一度に100ファイル・合計64 MiB以内。盤面問題は自動で問題一覧に追加します。'),input,status(notice,notice.startsWith('読み込み失敗')?'error':'ok'),box('actions',button('教材の形式サンプル',()=>download('scenario-example.json',demoPack),'ghost'))),
+ syncCard(),box('cards',box('card',el('h2',{},'教材を取り込む'),sub('複数のJSON教材・問題パックをまとめて選択できます。1教材4 MiB以内、一度に100ファイル・合計64 MiB以内。盤面問題は自動で問題一覧に追加します。'),input,status(notice,notice.startsWith('読み込み失敗')?'error':'ok'),box('actions',button('教材の形式サンプル',()=>download('scenario-example.json',demoPack),'ghost'))),
  box('card',el('h2',{},'バックアップ'),sub('教材と練習履歴をJSONで保存します。別の端末ではこのファイルを読み込めます。ブラウザ内のデータは削除される可能性があります。大容量の場合は教材ごとにバックアップしてください。'),box('actions',button('バックアップ書き出し',()=>download('tactic-lab-backup.json',{format:'tactic-lab-backup-v1',packs:state.packs,attempts:state.attempts,sessions:state.sessions}),'primary')))),
  box('view-section',el('h2',{},'利用可能な教材（'+all.length+'件）'),box('library-list',all.map(s=>box('library-item',box('',el('h3',{},s.title),...crumb(s),el('p',{},s.description)),box('actions',s.exerciseType==='evaluated-position'?tag('評価記録問題',true):button('CPU練習',()=>{chosenScenario=s.id;state.settings.chosenScenario=s.id;state.settings.side='any';persist();setPage('cpu');}),button('分析',()=>openAnalysis(s)),button('複製・編集',()=>openEditor(s)),button('教材別バックアップ',()=>download('tactic-lab-'+s.id+'.json',{format:'tactic-lab-backup-v1',packs:demo.some(d=>d.id===s.id)?[]:[{version:1,scenarios:[s]}],attempts:state.attempts.filter(r=>r.scenarioId===s.id),sessions:state.sessions.filter(r=>r.scenarioId===s.id)}),'ghost')))))));
 }
@@ -495,3 +551,11 @@ try{
  chosenScenario=typeof state.settings.chosenScenario==='string'&&catalog().some(s=>s.id===state.settings.chosenScenario)?state.settings.chosenScenario:'random';
 }catch(e){dbOK=false;state=initial();saveError='端末内データベースを利用できません。このセッションのデータはバックアップしてください。';console.error(e);}
 render();
+
+if(globalThis.isSecureContext&&globalThis.crypto?.subtle&&dbOK){
+ // The connection vault is never included in normal app storage/backups.
+ (async()=>{try{const cached=await recallToken();if(!connectionBusy&&!syncToken&&cached){syncToken=cached;remembered=true;await syncNow();}}catch{syncError=true;syncMessage='保存済みの接続設定を読み込めませんでした。再接続してください。';syncRender();}})();
+ const autoSync=()=>{if(!connectionBusy&&document.visibilityState==='visible'&&Date.now()-syncLast>15*60*1000)syncNow();};
+ document.addEventListener('visibilitychange',autoSync);
+ setInterval(autoSync,15*60*1000);
+}

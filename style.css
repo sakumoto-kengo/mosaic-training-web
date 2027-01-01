@@ -141,3 +141,5 @@ button[aria-current="page"]{color:var(--accent)}
 .layer-board .board-target.revealed{cursor:default;pointer-events:none;border-style:solid}
 .layer-board .board-target.revealed.correct{border-color:#a4e5b3;background:#2c7449;color:#f4fff5;z-index:10;box-shadow:0 0 0 2px #d5ffd7}
 .board-layer-button.answer-layer{border-color:#8fdaa3;color:#c9f9d4}
+
+.sync-card{margin-bottom:16px}.sync-field{margin-top:14px}.sync-opt{display:flex;align-items:center;gap:9px;margin-top:12px;line-height:1.5;font-size:13px}.sync-opt input{width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent)}.sync-home{margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sync-home .notice{margin-top:0;flex:1}
