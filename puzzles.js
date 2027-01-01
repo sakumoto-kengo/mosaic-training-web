@@ -9,8 +9,8 @@ export const MAX_EVENTS=128;
 // Exact canonicalization by string interning, not a probabilistic hash.
 // IDs and edge ordering are irrelevant; descriptions, diagrams and
 // labeled continuations must match. Different themes remain distinct.
-export function buildPuzzleBank(scenarios){
- const groups=new Map(),intern=new Map(),byKey=new Map();let rawCount=0;
+export function buildPuzzleBank(scenarios,{boardOnly=false}={}){
+ const groups=new Map(),intern=new Map(),byKey=new Map();let rawCount=0,unmappedCount=0;
  const internId=value=>{const key=JSON.stringify(value);if(!intern.has(key))intern.set(key,intern.size+1);return intern.get(key);};
  for(const s of scenarios){
   const nodes=new Map(s.nodes.map(n=>[n.id,n])),signatures=new Map(),depths=new Map();
@@ -25,6 +25,7 @@ export function buildPuzzleBank(scenarios){
   for(const n of s.nodes){
    const a=getAnalysis(s,n.id),bad=a.moves.filter(m=>m.loss>0);
    if(n.turn!=='player'||!bad.length||n.moves.length<2)continue;
+   if(boardOnly&&(!n.board||!n.moves.every(m=>m.at))){unmappedCount++;continue;}
    rawCount++;
    const key=s.id+':'+n.id,signature=s.theme+':'+signatures.get(n.id);
    if(groups.has(signature)){const item=groups.get(signature);item.aliases.push(key);byKey.set(key,item);continue;}
@@ -36,7 +37,7 @@ export function buildPuzzleBank(scenarios){
    groups.set(signature,item);byKey.set(key,item);
   }
  }
- return {items:[...groups.values()],byKey,rawCount,duplicateCount:rawCount-groups.size};
+ return {items:[...groups.values()],byKey,rawCount,duplicateCount:rawCount-groups.size,unmappedCount};
 }
 
 export function reviewProgress(bank,attempts,now=Date.now()){
@@ -82,10 +83,16 @@ export function recordEvent(events,event){
 // Legacy attempts remain valid without fabricated mistakes or completion flags.
 export function validateAttemptDetails(s,start,path,raw){
  const out={};
+ const single=raw.answerMode==='single';
+ if(raw.answerMode!==undefined&&!single)throw new Error('問題の回答方式が不正です。');
+ if(single){
+  if(raw.completed!==true)throw new Error('1手問題の完了状態が不正です。');
+  out.answerMode='single';
+ }
  if(raw.completed!==undefined){
   if(typeof raw.completed!=='boolean'||(raw.correct&&!raw.completed))throw new Error('問題の完了状態が不正です。');
   const end=nodeAt(s,path.at(-1)?.to??start);
-  if(raw.completed!==(end.turn==='end'))throw new Error('問題の完了状態が手順と一致しません。');
+  if(!single&&raw.completed!==(end.turn==='end'))throw new Error('問題の完了状態が手順と一致しません。');
   out.completed=raw.completed;
  }
  if(raw.durationMs!==undefined){
@@ -104,6 +111,13 @@ export function validateAttemptDetails(s,start,path,raw){
    }
    return {kind:e.kind,step:e.step,nodeId};
   });
+ }
+ if(single){
+  const a=getAnalysis(s,start);
+  const events=out.events??[];
+  if(raw.correct){
+   if(path.length!==1||path[0].from!==start||path[0].side!=='player'||!a.best.includes(path[0].moveId)||events.length)throw new Error('1手問題の正答記録が不正です。');
+  }else if(path.length!==0||events.length!==1||events[0].kind!=='wrong'||events[0].step!==0||events[0].nodeId!==start)throw new Error('1手問題の誤答記録が不正です。');
  }
  return out;
 }

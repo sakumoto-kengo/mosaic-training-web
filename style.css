@@ -126,3 +126,18 @@ button[aria-current="page"]{color:var(--accent)}
 .board-layer-button.has-targets:not([aria-pressed="true"]){border-bottom:3px solid #71c591}
 .board-piece.last-piece{box-shadow:0 0 0 2px #e8ca93,0 1px 4px #0009}
 @media(max-width:480px){.layer-board .board-target{width:97%}}
+
+/* v0.7: board-only tactical questions */
+.puzzle-play{width:min(100%,660px);margin-inline:auto}
+.puzzle-play .session-head{margin-bottom:12px}
+.puzzle-board-card{padding:clamp(10px,2vw,20px)}
+.puzzle-board-card .position-visual{margin:12px 0;overflow:visible;padding:7px}
+.puzzle-result{font-size:clamp(16px,3.4vw,22px);font-weight:750;text-align:center;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.puzzle-result.correct{color:#dffbe6;background:#254939;border-color:#70bd8a}
+.puzzle-result.incorrect{color:#ffd8d8;background:#493238;border-color:#bc7474}
+.puzzle-controls{display:flex;flex-wrap:wrap;gap:8px}
+.puzzle-controls button{min-height:44px;flex:1}
+.puzzle-controls .primary{flex-basis:100%}
+.layer-board .board-target.revealed{cursor:default;pointer-events:none;border-style:solid}
+.layer-board .board-target.revealed.correct{border-color:#a4e5b3;background:#2c7449;color:#f4fff5;z-index:10;box-shadow:0 0 0 2px #d5ffd7}
+.board-layer-button.answer-layer{border-color:#8fdaa3;color:#c9f9d4}
