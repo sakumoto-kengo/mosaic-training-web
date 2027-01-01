@@ -1,12 +1,12 @@
 import {validateBoard,validateCoordinate} from './board.js';
-import {validatePack} from './engine.js';
+import {validatePack} from './engine.js?v=0.8';
 const leaf=(id,score=0)=>({id,title:'新しい結果',description:'結果の説明を入力してください。',turn:'end',position:[],score,moves:[]});
 const edge=(id,to,label)=>({id,to,label,explanation:''});
 export function newDraft(id){
  return {id,title:'新しい教材',description:'判断の目的を入力してください。',theme:'その他',difficulty:1,start:'root',nodes:[
  {id:'root',title:'開始局面',description:'局面の説明を入力してください。',turn:'player',position:[],estimate:0,moves:[edge('a','result-a','選択肢 A'),edge('b','result-b','選択肢 B')]},leaf('result-a',1),leaf('result-b',0)]};
 }
-export function copyDraft(source,id){const s=structuredClone(source);s.id=id;s.title=(s.title.slice(0,92)+'（コピー）');return s;}
+export function copyDraft(source,id){const s=structuredClone(source);s.id=id;delete s.exerciseType;delete s.playerSide;s.title=(s.title.slice(0,92)+'（コピー）');return s;}
 const get=(s,id)=>{const n=s.nodes.find(n=>n.id===id);if(!n)throw new Error('局面が見つかりません。');return n;};
 function nextId(s,prefix='n'){let i=1;const ids=new Set(s.nodes.map(n=>n.id));while(ids.has(prefix+i))i++;return prefix+i;}
 export function addBranch(s,id){

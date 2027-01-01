@@ -69,7 +69,16 @@ export function validatePack(pack) {
     }
     if(reachable.size!==nodes.length) fail('開始局面から到達不能な局面があります。');
     if(by.get(s.start).turn==='end') fail('開始局面は終端以外にしてください。');
-    return {id:s.id,title:s.title,description:s.description,theme:s.theme,difficulty:s.difficulty,start:s.start,nodes};
+    let mode={};
+    if(s.exerciseType!==undefined||s.playerSide!==undefined){
+      if(s.exerciseType!=='evaluated-position'||!['first','second'].includes(s.playerSide))fail('評価記録教材の種別・手番が不正です。');
+      const root=by.get(s.start);
+      if(root.turn!=='player'||!root.board||root.moves.length<2||nodes.length!==root.moves.length+1||root.moves.some(m=>!m.at))fail('評価記録教材は盤面付き1手問題に限ります。');
+      const endings=root.moves.map(m=>({m,t:by.get(m.to)}));
+      if(new Set(endings.map(({t})=>t.id)).size!==endings.length||endings.some(({m,t})=>t.turn!=='end'||!t.board||t.board.pieces.length!==root.board.pieces.length+1||!t.board.pieces.some(p=>coordinateKey(p)===coordinateKey(m.at)&&p.side===s.playerSide)||![-1,1].includes(t.score))||new Set(endings.map(({t})=>t.score)).size!==2)fail('評価記録教材の着手表示または評価値が不正です。');
+      mode={exerciseType:s.exerciseType,playerSide:s.playerSide};
+    }
+    return {id:s.id,title:s.title,description:s.description,theme:s.theme,difficulty:s.difficulty,start:s.start,...mode,nodes};
   });
   return {version:1,scenarios};
 }

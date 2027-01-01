@@ -1,7 +1,7 @@
 // Extract questions from user-supplied, validated teaching graphs. No rules
 // engine, external service, or generated moves are used.
 import {analyzeScenario,getAnalysis} from './analysis.js';
-import {nodeAt} from './engine.js';
+import {nodeAt} from './engine.js?v=0.8';
 const DAY=86400000;
 const INTERVALS=[1,3,7,14,30];
 export const MAX_EVENTS=128;
@@ -27,7 +27,7 @@ export function buildPuzzleBank(scenarios,{boardOnly=false}={}){
    if(n.turn!=='player'||!bad.length||n.moves.length<2)continue;
    if(boardOnly&&(!n.board||!n.moves.every(m=>m.at))){unmappedCount++;continue;}
    rawCount++;
-   const key=s.id+':'+n.id,signature=s.theme+':'+signatures.get(n.id);
+   const key=s.id+':'+n.id,signature=s.theme+':'+(s.exerciseType??'authored')+':'+(s.playerSide??'')+':'+signatures.get(n.id);
    if(groups.has(signature)){const item=groups.get(signature);item.aliases.push(key);byKey.set(key,item);continue;}
    const ownDepth=depths.get(n.id),branchCount=n.moves.length;
    // Transparent heuristic, not a rating calibrated on actual players.
