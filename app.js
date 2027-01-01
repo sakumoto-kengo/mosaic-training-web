@@ -6,7 +6,7 @@ import {buildPuzzleBank,reviewProgress,selectQuestions,recordEvent,validateAttem
 import {normalizeFilters,shortcutAction} from './ui.js';
 import {demoPack} from './demo.js';
 import {initial,load,save} from './storage.js';
-import {isToken,syncPacks,keepToken,recallToken,forgetToken} from './sync.js?v=0.9';
+import {isToken,syncPacks,keepToken,recallToken,forgetToken,SyncFailure,syncFailureMessage} from './sync.js?v=0.10';
 
 const $=s=>document.querySelector(s);
 const root=$('#main');
@@ -456,17 +456,17 @@ async function syncNow(){
   const result=await syncPacks(syncToken,{receipts:state.settings.syncReceipts??{},knownIds:new Set(catalog().map(s=>s.id)),onBatch:async(packs,receipts)=>{
    const result=mergePacks(packs.map(validatePack),[],receipts);
    // Preserve the import and existing records in one IndexedDB snapshot.
-   persist();await queue;if(saveError)throw Error('端末への保存を確認できません。バックアップしてください。');
+   try{persist();await queue;if(saveError)throw Error();}catch{throw new SyncFailure('S-SAVE');}
    return result;
   }});
   syncMessage='同期完了：新規問題 '+result.questions+'問（保管庫 '+result.total+'問）'+(result.remaining?'。残りは次回同期します。':'。');
   return true;
- }catch(e){syncError=true;syncMessage='同期できませんでした。接続権限・ネット接続・端末容量を確認してください。取り込み済みの問題は保持されます。';return false;}
+ }catch(e){syncError=true;syncMessage=syncFailureMessage(e);return false;}
  finally{syncBusy=false;syncRender();}
 }
 async function connect(token,remember){
  if(connectionBusy||syncBusy||importBusy)return;
- if(!isToken(token)){syncError=true;syncMessage='GitHubのFine-grained personal access token を入力してください。';syncRender();return;}
+ if(!isToken(token)){syncError=true;syncMessage=syncFailureMessage(new SyncFailure('P-TOKEN'));syncRender();return;}
  connectionBusy=true;syncToken=token;remembered=false;
  try{
   // Replacing a connection removes any old stored credential first.
