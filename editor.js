@@ -1,3 +1,4 @@
+import {validateBoard} from './board.js';
 import {validatePack} from './engine.js';
 const leaf=(id,score=0)=>({id,title:'新しい結果',description:'結果の説明を入力してください。',turn:'end',position:[],score,moves:[]});
 const edge=(id,to,label)=>({id,to,label,explanation:''});
@@ -31,4 +32,13 @@ export function removeBranch(s,id,moveId){
  s.nodes=s.nodes.filter(n=>seen.has(n.id));
 }
 export const parsePosition=text=>text.trim()===''?[]:text.trim().split(/\r?\n/).map(r=>r.split('|').map(c=>c.trim()));
-export const checkedDraft=s=>validatePack({version:1,scenarios:[s]});
+export function applyBoardText(n){
+ if(typeof n.boardText!=='string')return;
+ if(!n.boardText.trim()){delete n.board;delete n.boardText;return;}
+ let raw;try{raw=JSON.parse(n.boardText);}catch{throw new Error('多層盤面のJSONが不正です: '+n.title);}
+ n.board=validateBoard(raw);delete n.boardText;
+}
+export function checkedDraft(s){
+ const copy=structuredClone(s);for(const n of copy.nodes)applyBoardText(n);
+ return validatePack({version:1,scenarios:[copy]});
+}

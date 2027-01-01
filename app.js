@@ -1,6 +1,7 @@
+import {renderBoard} from './board.js';
 import {validatePack,nodeAt,bestMoves,moveTo,stats} from './engine.js';
 import {getAnalysis,bestLine,reviewPath} from './analysis.js';
-import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft} from './editor.js';
+import {newDraft,copyDraft,addBranch,expandLeaf,removeBranch,parsePosition,checkedDraft,applyBoardText} from './editor.js';
 import {buildPuzzleBank,reviewProgress,selectQuestions,recordEvent,validateAttemptDetails,eventInfo} from './puzzles.js';
 import {normalizeFilters,shortcutAction} from './ui.js';
 import {demoPack} from './demo.js';
@@ -80,7 +81,7 @@ function home(){
  box('card',el('h2',{},'タクティカル問題'),sub('有力な選択肢を見つけ、厳しい応手の先まで考えます。'),box('actions',button('問題一覧',()=>setPage('puzzle'),'primary'))),
  box('card',el('h2',{},'棋譜・成績'),sub('完了した練習と問題正答率を端末内で振り返ります。'),box('actions',button('記録を見る',()=>{selectedReview=null;setPage('history');}))),
  box('card',el('h2',{},'局面分析'),sub('候補手を比較し、最善の分岐と評価を確認できます。'),box('actions',button('局面を分析',()=>setPage('analysis')))),
- box('card',el('h2',{},'教材管理'),sub('自作の局面・分岐データを編集・取り込み、バックアップできます。'),box('actions',button('教材を管理',()=>setPage('library')))))),box('callout','初期版のサンプルはオリジナルの分岐教材です。特定のゲームの対局ルールや公式CPUを再現するものではありません。評価は教材に記載された結果だけに基づきます。'));
+ box('card',el('h2',{},'教材管理'),sub('自作の局面・分岐データを編集・取り込み、バックアップできます。'),box('actions',button('教材を管理',()=>setPage('library')))))),box('callout','サンプルはオリジナルの分岐教材・説明用の多層盤面です。特定のゲームの対局ルールや公式CPUを再現するものではありません。評価は教材に記載された結果だけに基づきます。'));
 }
 let chosenScenario='';
 function cpu(){
@@ -175,7 +176,9 @@ function finishSession(){
  if(!s.logged){s.logged=true;s.recordId=uid();state.sessions.push({id:s.recordId,at:new Date().toISOString(),scenarioId:s.scenario.id,title:s.scenario.title,level:s.level,score:s.timeout?null:n.score,timeout:s.timeout,path:structuredClone(s.path)});state.sessions=state.sessions.slice(-1000);persist();}
  render();
 }
+let boardViewLayer=0;
 function visual(n){
+ if(n.board)return box('position-visual has-board',renderBoard(n.board,el,{layer:boardViewLayer,onLayerChange:v=>boardViewLayer=v}));
  return box('position-visual',n.position.length?el('table',{class:'diagram','aria-label':'教材の局面図'},el('tbody',{},n.position.map(r=>el('tr',{},r.map(c=>el('td',{},c)))))):box('empty',el('h3',{},n.title),sub('この局面には図がありません。記述と選択肢を使用します。')));
 }
 function historyList(path){
@@ -375,7 +378,11 @@ function editorPage(){
  box('card form spaced',el('h2',{},'局面・選択肢 ('+d.nodes.length+'局面)'),field('編集する局面',d.nodes.map(x=>[x.id,x.title+' / '+who(x.turn)+' ['+x.id+']']),n.id,v=>{draftNode=v;editorError='';render();}),
  n.id===d.start?field('開始手番',[['player','自分'],['cpu','CPU']],n.turn,v=>editAction(()=>{if(v===n.turn)return;for(const x of d.nodes)if(x.turn!=='end')x.turn=x.turn==='player'?'cpu':'player';})):null,
  editField('局面名',n.title,v=>n.title=v),editField('局面の説明',n.description,v=>n.description=v,true),
- editField('局面図（行ごとに改行・列は | で区切る）',n.position.map(r=>r.join(' | ')).join('\n'),v=>n.position=parsePosition(v),true),
+ editField('テキスト局面図（行ごとに改行・列は | で区切る）',n.position.map(r=>r.join(' | ')).join('\n'),v=>n.position=parsePosition(v),true),
+ editField('多層盤面（JSON、任意）',n.boardText??(n.board?JSON.stringify(n.board,null,2):''),v=>n.boardText=v,true),
+ sub('例: {"pieces":[{"layer":1,"row":0,"col":0,"side":"first"}]}。行・列は0始まり。盤面のクリックによる着手や合法手の判定は未対応です。'),
+ box('actions',button('盤面をプレビュー',()=>editAction(()=>applyBoardText(n)),'ghost')),
+ n.board?visual(n):null,
  editField(n.turn==='end'?'終端評価':'途中評価',n.turn==='end'?n.score:n.estimate,v=>{n[n.turn==='end'?'score':'estimate']=v.trim()===''?NaN:Number(v);},false,'number'),
  n.turn==='end'?box('actions',button('この終端を展開',()=>editAction(()=>expandLeaf(d,n.id)))):box('candidate-list',n.moves.map((m,i)=>box('candidate',editField('選択肢 '+(i+1),m.label,v=>m.label=v),editField('解説 '+(i+1),m.explanation,v=>m.explanation=v,true),box('actions',button('遷移先を編集',()=>{draftNode=m.to;render();},'ghost'),button('分岐を削除',()=>editAction(()=>removeBranch(d,n.id,m.id)),'ghost',n.moves.length<2)))),button('分岐追加',()=>editAction(()=>addBranch(d,n.id)))),
  box('actions',button('検証して保存',saveDraft,'primary'),button('教材管理へ戻る',()=>setPage('library'),'ghost'))));

@@ -1,4 +1,5 @@
 // Generic, finite decision-tree study. It does not implement any existing game's rules.
+import {validateBoard} from './board.js';
 export const LEVELS = [
   {depth:1, ms:0, random:true}, {depth:1,ms:100},
   {depth:2,ms:300}, {depth:5,ms:1000}, {depth:64,ms:3000}
@@ -22,9 +23,10 @@ export function validatePack(pack) {
       const pos=n.position??[];
       if(!Array.isArray(pos) || pos.length>12 || pos.some(r=>!Array.isArray(r)||r.length<1||r.length>12||r.some(c=>typeof c!=='string'||c.length>20))) fail('局面図は最大12×12の文字列配列です。');
       if(pos.some(r=>r.length!==pos[0]?.length)) fail('局面図の列数が一致しません。');
+      const board=n.board===undefined?{}:{board:validateBoard(n.board)};
       if (n.turn==='end') {
         if(!finite(n.score) || (n.moves!=null && (!Array.isArray(n.moves)||n.moves.length))) fail('終端局面には数値 score が必要です。');
-        return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),score:n.score,moves:[]};
+        return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),...board,score:n.score,moves:[]};
       }
       if(!finite(n.estimate) || !Array.isArray(n.moves)||n.moves.length<1||n.moves.length>80) fail('非終端には estimate と1〜80件の選択肢が必要です。');
       const ms=new Set();
@@ -33,7 +35,7 @@ export function validatePack(pack) {
         ms.add(m.id);
         return {id:m.id,label:m.label,to:m.to,explanation:m.explanation??''};
       });
-      return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),estimate:n.estimate,moves};
+      return {id:n.id,title:n.title,description:n.description,turn:n.turn,position:pos.map(r=>[...r]),...board,estimate:n.estimate,moves};
     });
     const by=new Map(nodes.map(n=>[n.id,n]));
     if(!by.has(s.start)) fail('開始局面が見つかりません。');
