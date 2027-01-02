@@ -143,3 +143,5 @@ button[aria-current="page"]{color:var(--accent)}
 .board-layer-button.answer-layer{border-color:#8fdaa3;color:#c9f9d4}
 
 .sync-card{margin-bottom:16px}.sync-field{margin-top:14px}.sync-opt{display:flex;align-items:center;gap:9px;margin-top:12px;line-height:1.5;font-size:13px}.sync-opt input{width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent)}.sync-home{margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sync-home .notice{margin-top:0;flex:1}
+
+.free-match-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 15px;border:1px solid var(--accent);border-radius:9px;color:var(--accent);font-weight:650;text-decoration:none;line-height:1.4}.free-match-link:hover{background:#2d414d}.free-match-link:focus-visible{outline:3px solid var(--accent);outline-offset:2px}

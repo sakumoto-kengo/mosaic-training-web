@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<title>LINK BEACON | 自由対局</title>
+<link rel="stylesheet" href="./match.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="../index.html" class="brand">MOSAIC-LAB <span>v1.1 · 戻る</span></a>
+  <span class="edition">独自ゲーム</span>
+</header>
+<main>
+  <div class="heading">
+    <div><h1>LINK BEACON</h1><p>自由対局 · 6×6</p></div>
+    <details class="rules">
+      <summary>ルール</summary>
+      <ul>
+        <li>交互に12手ずつ、空きマスの獲得か自分の基盤へのビーコン設置を選びます。</li>
+        <li>ビーコンは各3個まで。上下左右に自分の基盤が2個以上隣接すると3点、それ以外は1点。</li>
+        <li>24手後、基盤数＋最大連結群の大きさ＋ビーコン点で勝負します。</li>
+      </ul>
+      <p>公式MOSAICとは異なる独自ルールです。</p>
+    </details>
+  </div>
+  <div class="match-layout">
+    <section class="play-panel" aria-label="対局盤">
+      <div class="scoreboard">
+        <div class="score player"><span class="side-label" id="human-side"></span><strong id="human-score">0</strong><span id="human-breakdown" class="breakdown"></span></div>
+        <div class="turn-box"><span id="moves-count">0 / 24手</span><progress id="progress" max="24" value="0" aria-label="対局の進行"></progress></div>
+        <div class="score opponent"><span class="side-label" id="cpu-side"></span><strong id="cpu-score">0</strong><span id="cpu-breakdown" class="breakdown"></span></div>
+      </div>
+      <div class="board-shell">
+        <div class="column-labels" aria-hidden="true"></div>
+        <div class="row-labels" aria-hidden="true"></div>
+        <div class="board" id="board" role="group" aria-label="6×6 対局盤"></div>
+      </div>
+      <div class="legend"><span><i class="swatch human"></i>あなた</span><span><i class="swatch cpu"></i>CPU</span><span><i class="swatch beacon"></i>ビーコン</span><span><i class="swatch active-beacon"></i>有効ビーコン</span></div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <div class="actions">
+        <button type="button" id="undo" class="secondary">待った</button>
+        <button type="button" id="retry" class="secondary" hidden>CPUを再試行</button>
+        <button type="button" id="download" class="secondary">棋譜を保存</button>
+      </div>
+    </section>
+    <aside class="sidebar">
+      <section class="settings panel">
+        <h2>対局設定</h2>
+        <label for="side">あなたの手番</label>
+        <select id="side"><option value="0">先手</option><option value="1">後手</option></select>
+        <label for="difficulty">CPU難易度（次の対局）</label>
+        <select id="difficulty"><option value="easy">イージー</option><option value="normal" selected>ノーマル</option><option value="hard">ハード</option></select>
+        <p class="difficulty-description" id="difficulty-description"></p>
+        <button id="new-match" type="button" class="primary">新規対局</button>
+        <p class="current-level" id="current-level" aria-live="polite"></p>
+        <p class="storage-note" id="storage-note">現在の対局はこの端末に保存されます。</p>
+      </section>
+      <section class="panel history-panel">
+        <div class="section-head"><h2>着手履歴</h2><span id="beacon-count"></span></div>
+        <ol id="history" aria-label="着手履歴"></ol>
+        <p class="empty" id="empty-history">まだ着手はありません。</p>
+      </section>
+    </aside>
+  </div>
+</main>
+<script type="module" src="./match-ui.mjs"></script>
+</body>
+</html>
